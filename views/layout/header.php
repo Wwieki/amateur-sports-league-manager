@@ -3,37 +3,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Amatorska Liga Sportowa - Prototyp 1</title>
+    <title>Menedżer Amatorskich Lig Sportowych</title>
     <link rel="stylesheet" href="public/css/style.css">
 </head>
 <body>
     <header class="topbar">
-        <div class="container">
-            <div class="topbar-row">
-                <strong>Amatorska Liga Sportowa (Prototyp 1)</strong>
-                <div class="user-info">
-                    <?php if ($currentUser !== null): ?>
-                        Zalogowany: <strong><?= htmlspecialchars($currentUser->fullName) ?></strong> (Rola: <?= htmlspecialchars($currentUser->getRoleLabel()) ?>)
-                        | <a href="index.php?page=logout">Wyloguj</a>
-                    <?php else: ?>
-                        Niezalogowany (Gość)
-                    <?php endif; ?>
-                </div>
-            </div>
-            <nav class="nav">
-                <a href="index.php?page=home<?= $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
-                   class="<?= $page === 'home' ? 'active' : '' ?>">Terminarz meczów</a>
-                <?php if ($currentUser === null): ?>
-                    <a href="index.php?page=login" class="<?= $page === 'login' ? 'active' : '' ?>">Logowanie</a>
+        <div class="container topbar-inner">
+            <a href="index.php?page=home" class="brand">
+                <span class="brand-mark">LS</span>
+                <span class="brand-text">LigaSportowa</span>
+            </a>
+
+            <nav class="nav-links">
+                <a href="index.php?page=home<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
+                   class="nav-link <?= ($page === 'home' || $page === 'match') ? 'active' : '' ?>">
+                    Tabela i Terminarz
+                </a>
+                <a href="index.php?page=teams<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
+                   class="nav-link <?= $page === 'teams' ? 'active' : '' ?>">
+                    Drużyny i Kadry
+                </a>
+                <?php if ($currentUser !== null && in_array($currentUser->role, ['admin', 'organizer'], true)): ?>
+                    <a href="index.php?page=organizer<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
+                       class="nav-link <?= $page === 'organizer' ? 'active' : '' ?>">
+                        Panel Organizatora
+                    </a>
+                <?php endif; ?>
+                <?php if ($currentUser !== null): ?>
+                    <a href="index.php?page=protocol<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
+                       class="nav-link <?= $page === 'protocol' ? 'active' : '' ?>">
+                        Protokół Meczowy
+                    </a>
+                <?php endif; ?>
+                <?php if ($currentUser !== null && $currentUser->role === 'admin'): ?>
+                    <a href="index.php?page=admin"
+                       class="nav-link <?= $page === 'admin' ? 'active' : '' ?>">
+                        Panel Admina
+                    </a>
                 <?php endif; ?>
             </nav>
+
+            <div class="user-bar">
+                <?php if ($currentUser !== null): ?>
+                    <a href="index.php?page=profile" class="user-badge <?= $page === 'profile' ? 'active' : '' ?>" title="Zarządzaj profilem">
+                        <strong><?= e($currentUser->fullName) ?></strong>
+                        <small><?= e($currentUser->getRoleLabel()) ?> | Mój Profil</small>
+                    </a>
+                    <a href="index.php?page=logout" class="btn btn-outline btn-sm">Wyloguj</a>
+                <?php else: ?>
+                    <span class="guest-badge">Tryb: Gość</span>
+                    <a href="index.php?page=login" class="btn btn-primary btn-sm">Zaloguj się</a>
+                <?php endif; ?>
+            </div>
         </div>
     </header>
 
     <main class="container main-content">
-        <?php if ($flashSuccess): ?>
-            <div class="msg msg-ok"><?= htmlspecialchars($flashSuccess) ?></div>
+        <?php if (!empty($flashSuccess)): ?>
+            <div class="alert alert-success"><?= e($flashSuccess) ?></div>
         <?php endif; ?>
-        <?php if ($flashError): ?>
-            <div class="msg msg-err"><?= htmlspecialchars($flashError) ?></div>
+        <?php if (!empty($flashError)): ?>
+            <div class="alert alert-error"><?= e($flashError) ?></div>
         <?php endif; ?>

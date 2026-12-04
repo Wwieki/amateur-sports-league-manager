@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+class TeamRepository
+{
+    private PDO $db;
+
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
+    }
+
+    /**
+     * @return Team[]
+     */
+    public function findByLeagueId(int $leagueId, bool $onlyApproved = false): array
+    {
+        $sql = 'SELECT t.*, u.full_name AS coach_name
+                FROM teams t
+                LEFT JOIN users u ON t.coach_id = u.id
+                WHERE t.league_id = :league_id';
+        if ($onlyApproved) {
+            $sql .= ' AND t.is_approved = 1';
+        }
+        $sql .= ' ORDER BY t.is_approved DESC, t.name ASC';
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(['league_id' => $leagueId]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new Team($row), $rows);
+    }
+
+    /**
+     * @return Team[]
+     */
+    public function findByCoachId(int $coachId): array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM teams WHERE coach_id = :coach_id ORDER BY name ASC');
+        $stmt->execute(['coach_id' => $coachId]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new Team($row), $rows);
+    }
+
+    public function findById(int $id): ?Team
+    {
+        $stmt = $this->db->prepare(
+            'SELECT t.*, u.full_name AS coach_name
+             FROM teams t
+             LEFT JOIN users u ON t.coach_id = u.id
+             WHERE t.id = :id
+             LIMIT 1'
+        );
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch();
+
+        return $row ? new Team($row) : null;
+    }
+
+    public function create(int $leagueId, ?int $coachId, string $name, bool $isApproved = false): int
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO teams (league_id, coach_id, name, is_approved) VALUES (:league_id, :coach_id, :name, :is_approved)'
+        );
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'coach_id' => $coachId,
+            'name' => $name,
+            'is_approved' => $isApproved ? 1 : 0,
+        ]);
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    public function updateName(int $id, string $name): void
+    {
+        $stmt = $this->db->prepare('UPDATE teams SET name = :name WHERE id = :id');
+        $stmt->execute([
+            'name' => $name,
+            'id' => $id,
+        ]);
+    }
+
+    public function setApproval(int $id, bool $isApproved): void
+    {
+        $stmt = $this->db->prepare('UPDATE teams SET is_approved = :is_approved WHERE id = :id');
+        $stmt->execute([
+            'is_approved' => $isApproved ? 1 : 0,
+            'id' => $id,
+        ]);
+    }
+
+    public function delete(int $id): void
+    {
+        $stmt = $this->db->prepare('DELETE FROM teams WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+    }
+
+    public function countAll(): int
+    {
+        return (int) $this->db->query('SELECT COUNT(*) FROM teams')->fetchColumn();
+    }
+
+    public function countPendingApproval(): int
+    {
+        return (int) $this->db->query('SELECT COUNT(*) FROM teams WHERE is_approved = 0')->fetchColumn();
+    }
+}

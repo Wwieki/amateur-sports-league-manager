@@ -1,35 +1,63 @@
 <?php
 
+declare(strict_types=1);
+
 class MatchGame
 {
-    public $id;
-    public $leagueId;
-    public $roundNumber;
-    public $homeTeamId;
-    public $awayTeamId;
-    public $refereeId;
-    public $matchDate;
-    public $venue;
-    public $homeScore;
-    public $awayScore;
-    public $status;
-    public $homeTeamName;
-    public $awayTeamName;
+    public int $id;
+    public int $leagueId;
+    public int $roundNumber;
+    public int $homeTeamId;
+    public int $awayTeamId;
+    public ?int $refereeId;
+    public ?string $matchDate;
+    public ?string $venue;
+    public ?int $homeScore;
+    public ?int $awayScore;
+    public string $status;
+    public string $protocolStatus;
+    public ?string $disputeNote;
+    public bool $verifiedByHome;
+    public bool $verifiedByAway;
 
-    public function __construct($data = [])
+    public ?string $homeTeamName = null;
+    public ?string $awayTeamName = null;
+    public ?string $refereeName = null;
+    public ?int $homeCoachId = null;
+    public ?int $awayCoachId = null;
+
+    public function __construct(array $data = [])
     {
-        $this->id = isset($data['id']) ? (int) $data['id'] : 0;
-        $this->leagueId = isset($data['league_id']) ? (int) $data['league_id'] : 0;
-        $this->roundNumber = isset($data['round_number']) ? (int) $data['round_number'] : 1;
-        $this->homeTeamId = isset($data['home_team_id']) ? (int) $data['home_team_id'] : 0;
-        $this->awayTeamId = isset($data['away_team_id']) ? (int) $data['away_team_id'] : 0;
+        $this->id = (int) ($data['id'] ?? 0);
+        $this->leagueId = (int) ($data['league_id'] ?? 0);
+        $this->roundNumber = (int) ($data['round_number'] ?? 1);
+        $this->homeTeamId = (int) ($data['home_team_id'] ?? 0);
+        $this->awayTeamId = (int) ($data['away_team_id'] ?? 0);
         $this->refereeId = isset($data['referee_id']) ? (int) $data['referee_id'] : null;
-        $this->matchDate = isset($data['match_date']) ? $data['match_date'] : null;
-        $this->venue = isset($data['venue']) ? $data['venue'] : null;
+        $this->matchDate = isset($data['match_date']) ? (string) $data['match_date'] : null;
+        $this->venue = isset($data['venue']) ? (string) $data['venue'] : null;
         $this->homeScore = isset($data['home_score']) ? (int) $data['home_score'] : null;
         $this->awayScore = isset($data['away_score']) ? (int) $data['away_score'] : null;
-        $this->status = isset($data['status']) ? $data['status'] : 'scheduled';
-        $this->homeTeamName = isset($data['home_team_name']) ? $data['home_team_name'] : null;
-        $this->awayTeamName = isset($data['away_team_name']) ? $data['away_team_name'] : null;
+        $this->status = (string) ($data['status'] ?? 'scheduled');
+        $this->protocolStatus = (string) ($data['protocol_status'] ?? 'none');
+        $this->disputeNote = isset($data['dispute_note']) ? (string) $data['dispute_note'] : null;
+        $this->verifiedByHome = (bool) ($data['verified_by_home'] ?? false);
+        $this->verifiedByAway = (bool) ($data['verified_by_away'] ?? false);
+
+        $this->homeTeamName = isset($data['home_team_name']) ? (string) $data['home_team_name'] : null;
+        $this->awayTeamName = isset($data['away_team_name']) ? (string) $data['away_team_name'] : null;
+        $this->refereeName = isset($data['referee_name']) ? (string) $data['referee_name'] : null;
+        $this->homeCoachId = isset($data['home_coach_id']) ? (int) $data['home_coach_id'] : null;
+        $this->awayCoachId = isset($data['away_coach_id']) ? (int) $data['away_coach_id'] : null;
+    }
+
+    public function getProtocolStatusLabel(): string
+    {
+        return match ($this->protocolStatus) {
+            'submitted' => 'Do weryfikacji',
+            'verified' => 'Zatwierdzony',
+            'disputed' => 'Sporny',
+            default => 'Brak protokołu',
+        };
     }
 }

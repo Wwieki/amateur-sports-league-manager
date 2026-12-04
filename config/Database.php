@@ -1,21 +1,40 @@
 <?php
 
+declare(strict_types=1);
+
 class Database
 {
-    private static $host = '127.0.0.1';
-    private static $dbName = 'amateur_league_db';
-    private static $user = 'root';
-    private static $pass = '';
-    private static $connection = null;
+    private static ?PDO $instance = null;
 
-    public static function getConnection()
+    private const DB_HOST = '127.0.0.1';
+    private const DB_PORT = '3306';
+    private const DB_NAME = 'amateur_league_db';
+    private const DB_USER = 'root';
+    private const DB_PASS = '';
+
+    private function __construct()
     {
-        if (self::$connection === null) {
-            $dsn = "mysql:host=" . self::$host . ";dbname=" . self::$dbName . ";charset=utf8mb4";
-            self::$connection = new PDO($dsn, self::$user, self::$pass);
-            self::$connection->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-            self::$connection->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    }
+
+    public static function getConnection(): PDO
+    {
+        if (self::$instance === null) {
+            $dsn = sprintf(
+                'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+                self::DB_HOST,
+                self::DB_PORT,
+                self::DB_NAME
+            );
+
+            $options = [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ];
+
+            self::$instance = new PDO($dsn, self::DB_USER, self::DB_PASS, $options);
         }
-        return self::$connection;
+
+        return self::$instance;
     }
 }

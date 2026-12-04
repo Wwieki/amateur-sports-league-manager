@@ -1,37 +1,36 @@
 <?php
 
+declare(strict_types=1);
+
 class User
 {
-    public $id;
-    public $email;
-    public $passwordHash;
-    public $fullName;
-    public $role;
-    public $createdAt;
+    public int $id;
+    public string $email;
+    public string $passwordHash;
+    public string $fullName;
+    public string $role;
+    public bool $isActive;
+    public string $createdAt;
 
-    public function __construct($data = [])
+    public function __construct(array $data = [])
     {
-        $this->id = isset($data['id']) ? (int) $data['id'] : 0;
-        $this->email = isset($data['email']) ? $data['email'] : '';
-        $this->passwordHash = isset($data['password_hash']) ? $data['password_hash'] : '';
-        $this->fullName = isset($data['full_name']) ? $data['full_name'] : '';
-        $this->role = isset($data['role']) ? $data['role'] : 'coach';
-        $this->createdAt = isset($data['created_at']) ? $data['created_at'] : '';
+        $this->id = (int) ($data['id'] ?? 0);
+        $this->email = (string) ($data['email'] ?? '');
+        $this->passwordHash = (string) ($data['password_hash'] ?? '');
+        $this->fullName = (string) ($data['full_name'] ?? '');
+        $this->role = (string) ($data['role'] ?? 'coach');
+        $this->isActive = isset($data['is_active']) ? (bool) $data['is_active'] : true;
+        $this->createdAt = (string) ($data['created_at'] ?? '');
     }
 
-    public function getRoleLabel()
+    public function getRoleLabel(): string
     {
-        switch ($this->role) {
-            case 'admin':
-                return 'Administrator';
-            case 'organizer':
-                return 'Organizator Ligi';
-            case 'coach':
-                return 'Trener Drużyny';
-            case 'referee':
-                return 'Sędzia';
-            default:
-                return 'Użytkownik';
-        }
+        return match ($this->role) {
+            'admin' => 'Administrator',
+            'organizer' => 'Organizator Ligi',
+            'coach' => 'Trener Drużyny',
+            'referee' => 'Sędzia',
+            default => 'Użytkownik',
+        };
     }
 }
