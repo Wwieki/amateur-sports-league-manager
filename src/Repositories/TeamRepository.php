@@ -107,4 +107,26 @@ class TeamRepository
     {
         return (int) $this->db->query('SELECT COUNT(*) FROM teams WHERE is_approved = 0')->fetchColumn();
     }
+
+    public function countByLeagueId(int $leagueId): int
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM teams WHERE league_id = :league_id');
+        $stmt->execute(['league_id' => $leagueId]);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function findByLeagueIdAndName(int $leagueId, string $name): ?Team
+    {
+        $stmt = $this->db->prepare(
+            'SELECT * FROM teams WHERE league_id = :league_id AND LOWER(name) = LOWER(:name) LIMIT 1'
+        );
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'name' => trim($name),
+        ]);
+        $row = $stmt->fetch();
+
+        return $row ? new Team($row) : null;
+    }
 }

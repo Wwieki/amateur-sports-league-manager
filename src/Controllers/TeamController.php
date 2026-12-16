@@ -7,37 +7,48 @@ class TeamController
     private LeagueRepository $leagueRepository;
     private TeamRepository $teamRepository;
     private PlayerRepository $playerRepository;
+    private SubscriptionRepository $subscriptionRepository;
     private AuthService $authService;
 
     public function __construct(
         LeagueRepository $leagueRepository,
         TeamRepository $teamRepository,
         PlayerRepository $playerRepository,
+        SubscriptionRepository $subscriptionRepository,
         AuthService $authService
     ) {
         $this->leagueRepository = $leagueRepository;
         $this->teamRepository = $teamRepository;
         $this->playerRepository = $playerRepository;
+        $this->subscriptionRepository = $subscriptionRepository;
         $this->authService = $authService;
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function getTeamsPageData(?int $selectedLeagueId, ?int $editPlayerId = null): array
+    public function getTeamsPageData(?int $selectedLeagueId, ?int $editPlayerId = null, ?string $leagueSearch = null): array
     {
         $leagues = $this->leagueRepository->findAll();
         $activeLeague = null;
 
         if ($selectedLeagueId !== null) {
             $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+        } elseif ($leagueSearch !== null && trim($leagueSearch) !== '') {
+            $matched = $this->leagueRepository->search($leagueSearch);
+            if (count($matched) > 0) {
+                $activeLeague = $matched[0];
+            }
         }
+
         if ($activeLeague === null && count($leagues) > 0) {
             $activeLeague = $leagues[0];
         }
 
         $currentUser = $this->authService->getCurrentUser();
-        $isOrganizerOrAdmin = $currentUser !== null && in_array($currentUser->role, ['admin', 'organizer'], true);
+        $isLeagueManager = $currentUser !== null
+            && $activeLeague !== null
+            && ($currentUser->isAdmin() || $activeLeague->organizerId === $currentUser->id);
 
         $teamsWithPlayers = [];
         $manageableTeams = [];
@@ -46,24 +57,34 @@ class TeamController
             $teams = $this->teamRepository->findByLeagueId($activeLeague->id, false);
             foreach ($teams as $team) {
                 $isOwner = $currentUser !== null && $team->coachId === $currentUser->id;
-                if (!$team->isApproved && !$isOrganizerOrAdmin && !$isOwner) {
+                if (!$team->isApproved && !$isLeagueManager && !$isOwner) {
                     continue;
                 }
 
                 $players = $this->playerRepository->findByTeamId($team->id);
+                $canManage = $isLeagueManager || $isOwner;
                 $teamsWithPlayers[] = [
                     'team' => $team,
                     'players' => $players,
-                    'canManage' => $isOrganizerOrAdmin || $isOwner,
+                    'canManage' => $canManage,
                 ];
 
-                if ($isOrganizerOrAdmin || $isOwner) {
+                if ($canManage) {
                     $manageableTeams[] = $team;
                 }
             }
         }
 
-        $editPlayer = $editPlayerId !== null ? $this->playerRepository->findById($editPlayerId) : null;
+        $editPlayer = null;
+        if ($editPlayerId !== null && $currentUser !== null) {
+            $candidate = $this->playerRepository->findById($editPlayerId);
+            if ($candidate !== null) {
+                $team = $this->teamRepository->findById($candidate->teamId);
+                if ($team !== null && ($isLeagueManager || $team->coachId === $currentUser->id)) {
+                    $editPlayer = $candidate;
+                }
+            }
+        }
 
         return [
             'leagues' => $leagues,
@@ -71,6 +92,8 @@ class TeamController
             'teamsWithPlayers' => $teamsWithPlayers,
             'manageableTeams' => $manageableTeams,
             'editPlayer' => $editPlayer,
+            'isLeagueManager' => $isLeagueManager,
+            'leagueSearch' => $leagueSearch,
         ];
     }
 
@@ -81,30 +104,53 @@ class TeamController
         }
 
         $currentUser = $this->authService->getCurrentUser();
-        if ($currentUser === null || !in_array($currentUser->role, ['admin', 'organizer', 'coach'], true)) {
-            $_SESSION['flash_error'] = 'Brak uprawnień. Zaloguj się jako Trener Drużyny, Organizator lub Administrator.';
-            header('Location: index.php?page=teams');
+        if ($currentUser === null) {
+            $_SESSION['flash_error'] = 'Zaloguj się, aby zgłaszać drużyny i zarządzać kadrą.';
+            header('Location: index.php?page=login');
             exit;
         }
 
         $action = $_POST['team_action'] ?? '';
         $leagueId = (int) ($_POST['league_id'] ?? 0);
-        $isOrganizerOrAdmin = in_array($currentUser->role, ['admin', 'organizer'], true);
 
         if ($action === 'create_team') {
             $name = trim((string) ($_POST['team_name'] ?? ''));
-            if ($leagueId <= 0 || $name === '') {
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+            if ($league === null || $name === '') {
                 $_SESSION['flash_error'] = 'Wybierz ligę i podaj nazwę drużyny.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            $autoApprove = $isOrganizerOrAdmin;
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $league->status === 'finished') {
+                $_SESSION['flash_error'] = 'Ta liga jest już zakończona i nie przyjmuje nowych drużyn.';
+                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                exit;
+            }
+
+            if ($this->teamRepository->findByLeagueIdAndName($leagueId, $name) !== null) {
+                $_SESSION['flash_error'] = 'Drużyna o tej nazwie jest już zgłoszona w wybranej lidze.';
+                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                exit;
+            }
+
+            if (!$currentUser->isAdmin()) {
+                $orgSub = $this->subscriptionRepository->findActiveByUserId($league->organizerId);
+                $teamCount = $this->teamRepository->countByLeagueId($leagueId);
+                if ($orgSub !== null && $teamCount >= $orgSub->maxTeamsPerLeague) {
+                    $_SESSION['flash_error'] = 'Osiągnięto maksymalną liczbę drużyn (' . $orgSub->maxTeamsPerLeague . ') przewidzianą dla tej ligi.';
+                    header('Location: index.php?page=teams&league_id=' . $leagueId);
+                    exit;
+                }
+            }
+
+            $autoApprove = $isLeagueManager;
             $this->teamRepository->create($leagueId, $currentUser->id, $name, $autoApprove);
 
             $_SESSION['flash_success'] = $autoApprove
                 ? 'Dodano i zatwierdzono drużynę "' . $name . '".'
-                : 'Zgłoszono drużynę "' . $name . '". Oczekuje na zatwierdzenie przez Organizatora Ligi.';
+                : 'Zgłoszono drużynę "' . $name . '". Oczekuje na zatwierdzenie przez organizatora ligi.';
             header('Location: index.php?page=teams&league_id=' . $leagueId);
             exit;
         }
@@ -113,44 +159,48 @@ class TeamController
             $teamId = (int) ($_POST['team_id'] ?? 0);
             $name = trim((string) ($_POST['team_name'] ?? ''));
             $team = $teamId > 0 ? $this->teamRepository->findById($teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
 
-            if ($team === null || $name === '') {
+            if ($team === null || $league === null || $name === '') {
                 $_SESSION['flash_error'] = 'Podaj poprawną nazwę drużyny.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            if (!$isOrganizerOrAdmin && $team->coachId !== $currentUser->id) {
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz edytować wyłącznie własną drużynę.';
-                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                header('Location: index.php?page=teams&league_id=' . $league->id);
                 exit;
             }
 
             $this->teamRepository->updateName($team->id, $name);
             $_SESSION['flash_success'] = 'Zaktualizowano nazwę drużyny.';
-            header('Location: index.php?page=teams&league_id=' . $leagueId);
+            header('Location: index.php?page=teams&league_id=' . $league->id);
             exit;
         }
 
         if ($action === 'delete_team') {
             $teamId = (int) ($_POST['team_id'] ?? 0);
             $team = $teamId > 0 ? $this->teamRepository->findById($teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
 
-            if ($team === null) {
+            if ($team === null || $league === null) {
                 $_SESSION['flash_error'] = 'Drużyna nie istnieje.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            if (!$isOrganizerOrAdmin && $team->coachId !== $currentUser->id) {
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz usunąć wyłącznie własną drużynę.';
-                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                header('Location: index.php?page=teams&league_id=' . $league->id);
                 exit;
             }
 
             $this->teamRepository->delete($team->id);
             $_SESSION['flash_success'] = 'Usunięto drużynę z rozgrywek.';
-            header('Location: index.php?page=teams&league_id=' . $leagueId);
+            header('Location: index.php?page=teams&league_id=' . $league->id);
             exit;
         }
 
@@ -162,15 +212,17 @@ class TeamController
             $position = trim((string) ($_POST['position'] ?? ''));
 
             $team = $teamId > 0 ? $this->teamRepository->findById($teamId) : null;
-            if ($team === null || $firstName === '' || $lastName === '') {
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
+            if ($team === null || $league === null || $firstName === '' || $lastName === '') {
                 $_SESSION['flash_error'] = 'Wybierz drużynę oraz podaj imię i nazwisko zawodnika.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            if (!$isOrganizerOrAdmin && $team->coachId !== $currentUser->id) {
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz dodawać zawodników wyłącznie do własnej drużyny.';
-                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                header('Location: index.php?page=teams&league_id=' . $league->id);
                 exit;
             }
 
@@ -184,7 +236,7 @@ class TeamController
             );
 
             $_SESSION['flash_success'] = 'Dodano zawodnika ' . $firstName . ' ' . $lastName . ' do kadry.';
-            header('Location: index.php?page=teams&league_id=' . $leagueId);
+            header('Location: index.php?page=teams&league_id=' . $league->id);
             exit;
         }
 
@@ -197,16 +249,18 @@ class TeamController
 
             $player = $playerId > 0 ? $this->playerRepository->findById($playerId) : null;
             $team = $player !== null ? $this->teamRepository->findById($player->teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
 
-            if ($player === null || $team === null || $firstName === '' || $lastName === '') {
+            if ($player === null || $team === null || $league === null || $firstName === '' || $lastName === '') {
                 $_SESSION['flash_error'] = 'Nieprawidłowe dane zawodnika.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            if (!$isOrganizerOrAdmin && $team->coachId !== $currentUser->id) {
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz edytować zawodników wyłącznie we własnej drużynie.';
-                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                header('Location: index.php?page=teams&league_id=' . $league->id);
                 exit;
             }
 
@@ -220,7 +274,7 @@ class TeamController
             );
 
             $_SESSION['flash_success'] = 'Zaktualizowano dane zawodnika.';
-            header('Location: index.php?page=teams&league_id=' . $leagueId);
+            header('Location: index.php?page=teams&league_id=' . $league->id);
             exit;
         }
 
@@ -228,22 +282,24 @@ class TeamController
             $playerId = (int) ($_POST['player_id'] ?? 0);
             $player = $playerId > 0 ? $this->playerRepository->findById($playerId) : null;
             $team = $player !== null ? $this->teamRepository->findById($player->teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
 
-            if ($player === null || $team === null) {
+            if ($player === null || $team === null || $league === null) {
                 $_SESSION['flash_error'] = 'Zawodnik nie istnieje.';
                 header('Location: index.php?page=teams&league_id=' . $leagueId);
                 exit;
             }
 
-            if (!$isOrganizerOrAdmin && $team->coachId !== $currentUser->id) {
+            $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz usuwać zawodników wyłącznie z własnej drużyny.';
-                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                header('Location: index.php?page=teams&league_id=' . $league->id);
                 exit;
             }
 
             $this->playerRepository->delete($player->id);
             $_SESSION['flash_success'] = 'Usunięto zawodnika z kadry.';
-            header('Location: index.php?page=teams&league_id=' . $leagueId);
+            header('Location: index.php?page=teams&league_id=' . $league->id);
             exit;
         }
     }

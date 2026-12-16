@@ -8,10 +8,46 @@ CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(150) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(80) NOT NULL DEFAULT '',
+    last_name VARCHAR(80) NOT NULL DEFAULT '',
     full_name VARCHAR(120) NOT NULL,
-    role ENUM('admin', 'organizer', 'coach', 'referee') NOT NULL DEFAULT 'coach',
+    role ENUM('admin', 'user', 'organizer', 'coach', 'referee') NOT NULL DEFAULT 'user',
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subscription_plans (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(50) NOT NULL UNIQUE,
+    name VARCHAR(100) NOT NULL,
+    description TEXT NOT NULL,
+    price_pln DECIMAL(10,2) NOT NULL,
+    duration_days INT NOT NULL,
+    max_leagues INT NOT NULL,
+    max_teams_per_league INT NOT NULL,
+    max_referees_per_league INT NOT NULL,
+    features_json TEXT NOT NULL,
+    is_popular TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_subscriptions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    plan_id INT NOT NULL,
+    plan_code VARCHAR(50) NOT NULL,
+    plan_name VARCHAR(100) NOT NULL,
+    price_paid DECIMAL(10,2) NOT NULL,
+    max_leagues INT NOT NULL,
+    max_teams_per_league INT NOT NULL,
+    max_referees_per_league INT NOT NULL,
+    payment_method VARCHAR(40) NOT NULL DEFAULT 'card',
+    starts_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    status ENUM('active', 'expired', 'cancelled') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_subs_status (user_id, status),
+    CONSTRAINT fk_user_subs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_subs_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leagues (
@@ -25,6 +61,7 @@ CREATE TABLE IF NOT EXISTS leagues (
     points_loss INT NOT NULL DEFAULT 0,
     rules TEXT NULL,
     status ENUM('registration', 'active', 'finished') NOT NULL DEFAULT 'registration',
+    icon_path VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_leagues_organizer FOREIGN KEY (organizer_id) REFERENCES users(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -85,4 +122,17 @@ CREATE TABLE IF NOT EXISTS match_events (
     INDEX idx_events_player (player_id),
     CONSTRAINT fk_events_match FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
     CONSTRAINT fk_events_player FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS league_referees (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    league_id INT NOT NULL,
+    user_id INT NOT NULL,
+    assigned_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_league_referee (league_id, user_id),
+    INDEX idx_lr_user (user_id),
+    CONSTRAINT fk_lr_league FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lr_assigned_by FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

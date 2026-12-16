@@ -52,14 +52,53 @@ class UserRepository
         return array_map(fn(array $row) => new User($row), $rows);
     }
 
-    public function create(string $email, string $passwordHash, string $fullName, string $role = 'coach'): int
+    /**
+     * @return User[]
+     */
+    public function findActiveUsers(): array
+    {
+        $stmt = $this->db->query('SELECT * FROM users WHERE is_active = 1 ORDER BY last_name ASC, first_name ASC, full_name ASC');
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new User($row), $rows);
+    }
+
+    /**
+     * @return User[]
+     */
+    public function findActiveNotRefereeInLeague(int $leagueId): array
     {
         $stmt = $this->db->prepare(
-            'INSERT INTO users (email, password_hash, full_name, role, is_active) VALUES (:email, :password_hash, :full_name, :role, 1)'
+            'SELECT u.*
+             FROM users u
+             WHERE u.is_active = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM league_referees lr
+                   WHERE lr.league_id = :league_id AND lr.user_id = u.id
+               )
+             ORDER BY u.last_name ASC, u.first_name ASC, u.full_name ASC'
+        );
+        $stmt->execute(['league_id' => $leagueId]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new User($row), $rows);
+    }
+
+    public function create(string $email, string $passwordHash, string $firstName, string $lastName, string $role = 'user'): int
+    {
+        $firstName = trim($firstName);
+        $lastName = trim($lastName);
+        $fullName = trim($firstName . ' ' . $lastName);
+
+        $stmt = $this->db->prepare(
+            'INSERT INTO users (email, password_hash, first_name, last_name, full_name, role, is_active)
+             VALUES (:email, :password_hash, :first_name, :last_name, :full_name, :role, 1)'
         );
         $stmt->execute([
             'email' => $email,
             'password_hash' => $passwordHash,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             'full_name' => $fullName,
             'role' => $role,
         ]);
@@ -67,10 +106,23 @@ class UserRepository
         return (int) $this->db->lastInsertId();
     }
 
-    public function updateProfile(int $id, string $fullName, string $email): void
+    public function updateProfile(int $id, string $firstName, string $lastName, string $email): void
     {
-        $stmt = $this->db->prepare('UPDATE users SET full_name = :full_name, email = :email WHERE id = :id');
+        $firstName = trim($firstName);
+        $lastName = trim($lastName);
+        $fullName = trim($firstName . ' ' . $lastName);
+
+        $stmt = $this->db->prepare(
+            'UPDATE users
+             SET first_name = :first_name,
+                 last_name = :last_name,
+                 full_name = :full_name,
+                 email = :email
+             WHERE id = :id'
+        );
         $stmt->execute([
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             'full_name' => $fullName,
             'email' => $email,
             'id' => $id,

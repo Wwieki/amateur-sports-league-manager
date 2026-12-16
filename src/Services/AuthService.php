@@ -17,12 +17,18 @@ class AuthService
     public function login(string $email, string $password): array
     {
         $user = $this->userRepository->findByEmail(trim($email));
-        if ($user === null || !password_verify($password, $user->passwordHash)) {
+        if ($user === null || !PasswordService::verify($password, $user->passwordHash)) {
             return ['success' => false, 'error' => 'Nieprawidłowy adres e-mail lub hasło.'];
         }
 
         if (!$user->isActive) {
             return ['success' => false, 'error' => 'Konto zostało zablokowane przez administratora.'];
+        }
+
+        if (PasswordService::needsRehash($user->passwordHash)) {
+            $newHash = PasswordService::hash($password);
+            $this->userRepository->updatePassword($user->id, $newHash);
+            $user->passwordHash = $newHash;
         }
 
         if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
@@ -36,34 +42,40 @@ class AuthService
     /**
      * @return array{success: bool, error?: string, user?: User}
      */
-    public function register(string $email, string $password, string $fullName, string $role = 'coach'): array
-    {
+    public function register(
+        string $email,
+        string $password,
+        string $firstName,
+        string $lastName,
+        ?string $passwordConfirm = null
+    ): array {
         $email = trim($email);
-        $fullName = trim($fullName);
+        $firstName = trim($firstName);
+        $lastName = trim($lastName);
 
-        if ($email === '' || $password === '' || $fullName === '') {
-            return ['success' => false, 'error' => 'Wszystkie pola są wymagane.'];
+        if ($firstName === '' || $lastName === '' || $email === '' || $password === '') {
+            return ['success' => false, 'error' => 'Imię, nazwisko, adres e-mail oraz hasło są wymagane.'];
         }
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'error' => 'Podaj poprawny adres e-mail.'];
         }
 
-        if (strlen($password) < 6) {
-            return ['success' => false, 'error' => 'Hasło musi mieć co najmniej 6 znaków.'];
+        if ($passwordConfirm !== null && $password !== $passwordConfirm) {
+            return ['success' => false, 'error' => 'Hasło i jego potwierdzenie nie są identyczne.'];
         }
 
-        $allowedRoles = ['organizer', 'coach', 'referee'];
-        if (!in_array($role, $allowedRoles, true)) {
-            $role = 'coach';
+        $strengthError = PasswordService::validateStrength($password);
+        if ($strengthError !== null) {
+            return ['success' => false, 'error' => $strengthError];
         }
 
         if ($this->userRepository->findByEmail($email) !== null) {
             return ['success' => false, 'error' => 'Konto z tym adresem e-mail już istnieje.'];
         }
 
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
-        $userId = $this->userRepository->create($email, $passwordHash, $fullName, $role);
+        $passwordHash = PasswordService::hash($password);
+        $userId = $this->userRepository->create($email, $passwordHash, $firstName, $lastName, 'user');
         $user = $this->userRepository->findById($userId);
 
         if ($user !== null) {
@@ -79,13 +91,14 @@ class AuthService
     /**
      * @return array{success: bool, error?: string}
      */
-    public function updateProfile(int $userId, string $fullName, string $email): array
+    public function updateProfile(int $userId, string $firstName, string $lastName, string $email): array
     {
-        $fullName = trim($fullName);
+        $firstName = trim($firstName);
+        $lastName = trim($lastName);
         $email = trim($email);
 
-        if ($fullName === '' || $email === '') {
-            return ['success' => false, 'error' => 'Imię i nazwisko oraz adres e-mail są wymagane.'];
+        if ($firstName === '' || $lastName === '' || $email === '') {
+            return ['success' => false, 'error' => 'Imię, nazwisko oraz adres e-mail są wymagane.'];
         }
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -97,7 +110,7 @@ class AuthService
             return ['success' => false, 'error' => 'Podany adres e-mail jest już zajęty przez innego użytkownika.'];
         }
 
-        $this->userRepository->updateProfile($userId, $fullName, $email);
+        $this->userRepository->updateProfile($userId, $firstName, $lastName, $email);
         return ['success' => true];
     }
 
@@ -111,19 +124,20 @@ class AuthService
             return ['success' => false, 'error' => 'Użytkownik nie istnieje.'];
         }
 
-        if (!password_verify($currentPassword, $user->passwordHash)) {
+        if (!PasswordService::verify($currentPassword, $user->passwordHash)) {
             return ['success' => false, 'error' => 'Obecne hasło jest nieprawidłowe.'];
         }
 
-        if (strlen($newPassword) < 6) {
-            return ['success' => false, 'error' => 'Nowe hasło musi mieć co najmniej 6 znaków.'];
+        $strengthError = PasswordService::validateStrength($newPassword);
+        if ($strengthError !== null) {
+            return ['success' => false, 'error' => $strengthError];
         }
 
         if ($newPassword !== $confirmPassword) {
             return ['success' => false, 'error' => 'Nowe hasło i jego potwierdzenie nie są identyczne.'];
         }
 
-        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        $newHash = PasswordService::hash($newPassword);
         $this->userRepository->updatePassword($userId, $newHash);
 
         return ['success' => true];

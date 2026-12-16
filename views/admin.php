@@ -1,15 +1,17 @@
 <?php
 /** @var User[] $users */
+/** @var SubscriptionPlan[] $plans */
+/** @var array<int, UserSubscription> $subscriptionsMap */
 /** @var array $stats */
 /** @var User|null $currentUser */
 
-$isAdmin = $currentUser !== null && $currentUser->role === 'admin';
+$isAdmin = $currentUser !== null && $currentUser->isAdmin();
 ?>
 
 <section class="page-header">
     <div>
         <h1>Panel Administratora Systemu</h1>
-        <p class="subtitle">Zarządzanie kontami użytkowników oraz monitorowanie stanu aplikacji.</p>
+        <p class="subtitle">Zarządzanie kontami użytkowników, abonamentami oraz monitoring stanu aplikacji.</p>
     </div>
 </section>
 
@@ -32,34 +34,41 @@ $isAdmin = $currentUser !== null && $currentUser->role === 'admin';
             <span class="stat-label">Drużyn (<?= (int) $stats['pending_teams'] ?> oczek.)</span>
         </div>
         <div class="stat-card">
-            <span class="stat-value"><?= (int) $stats['players'] ?></span>
-            <span class="stat-label">Zawodników</span>
-        </div>
-        <div class="stat-card">
             <span class="stat-value"><?= (int) $stats['matches'] ?></span>
             <span class="stat-label">Meczów (<?= (int) $stats['disputed_matches'] ?> spornych)</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value"><?= (int) $stats['active_subscriptions'] ?></span>
+            <span class="stat-label">Aktywnych abonamentów</span>
         </div>
     </div>
 
     <div class="card">
-        <h2>Środowisko i Baza Danych</h2>
+        <h2>Środowisko i Bezpieczeństwo</h2>
         <p class="muted">
             <strong>Silnik PHP:</strong> <?= e($stats['php_version']) ?> |
+            <strong>Szyfrowanie haseł:</strong> <?= e($stats['password_algo']) ?> |
             <strong>Baza danych:</strong> <?= e($stats['db_version']) ?> |
-            <strong>Status połączenia:</strong> Aktywne (PDO)
+            <strong>Przychód z abonamentów:</strong> <?= number_format((float) $stats['total_revenue'], 2, ',', ' ') ?> zł
         </p>
     </div>
 
     <div class="grid-two-col">
         <div class="card">
-            <h2>Utwórz Nowe Konto (np. Organizator / Sędzia)</h2>
+            <h2>Utwórz Nowe Konto</h2>
             <form method="post" action="index.php?page=admin" class="form-stack">
                 <?= CsrfService::inputField() ?>
                 <input type="hidden" name="admin_action" value="create_user">
 
-                <div class="form-group">
-                    <label for="admin_full_name">Imię i nazwisko</label>
-                    <input type="text" id="admin_full_name" name="full_name" required>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="admin_first_name">Imię</label>
+                        <input type="text" id="admin_first_name" name="first_name" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="admin_last_name">Nazwisko</label>
+                        <input type="text" id="admin_last_name" name="last_name" required>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -69,15 +78,13 @@ $isAdmin = $currentUser !== null && $currentUser->role === 'admin';
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="admin_password">Hasło (min. 6 znaków)</label>
-                        <input type="password" id="admin_password" name="password" minlength="6" required>
+                        <label for="admin_password">Hasło (min. 8 znaków, litera i cyfra)</label>
+                        <input type="password" id="admin_password" name="password" minlength="8" required>
                     </div>
                     <div class="form-group">
-                        <label for="admin_role">Rola</label>
-                        <select id="admin_role" name="role">
-                            <option value="organizer">Organizator Ligi</option>
-                            <option value="referee">Sędzia</option>
-                            <option value="coach">Trener Drużyny</option>
+                        <label for="admin_role">Uprawnienia</label>
+                        <select id="admin_role" name="role" data-picker-title="Uprawnienia">
+                            <option value="user">Użytkownik</option>
                             <option value="admin">Administrator</option>
                         </select>
                     </div>
@@ -88,61 +95,96 @@ $isAdmin = $currentUser !== null && $currentUser->role === 'admin';
         </div>
 
         <div class="card">
-            <h2>Lista Użytkowników Systemu</h2>
-            <div class="table-wrap">
-                <table class="data-table compact">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Użytkownik</th>
-                            <th>Rola</th>
-                            <th>Status</th>
-                            <th>Akcje</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+            <h2>Nadaj Abonament Użytkownikowi</h2>
+            <form method="post" action="index.php?page=admin" class="form-stack">
+                <?= CsrfService::inputField() ?>
+                <input type="hidden" name="admin_action" value="grant_subscription">
+
+                <div class="form-group">
+                    <label for="sub_user_id">Użytkownik</label>
+                    <select id="sub_user_id" name="user_id" data-picker-title="Wybierz użytkownika" required>
                         <?php foreach ($users as $u): ?>
-                            <tr>
-                                <td><?= $u->id ?></td>
-                                <td>
-                                    <strong><?= e($u->fullName) ?></strong><br>
-                                    <small class="muted"><?= e($u->email) ?></small>
-                                </td>
-                                <td colspan="2">
-                                    <form method="post" action="index.php?page=admin" class="inline-form" style="gap: 6px;">
-                                        <?= CsrfService::inputField() ?>
-                                        <input type="hidden" name="admin_action" value="update_user">
-                                        <input type="hidden" name="user_id" value="<?= $u->id ?>">
-                                        <select name="role" style="padding: 4px 6px; font-size: 0.82rem; min-width: 110px;">
-                                            <option value="admin" <?= $u->role === 'admin' ? 'selected' : '' ?>>Administrator</option>
-                                            <option value="organizer" <?= $u->role === 'organizer' ? 'selected' : '' ?>>Organizator</option>
-                                            <option value="coach" <?= $u->role === 'coach' ? 'selected' : '' ?>>Trener</option>
-                                            <option value="referee" <?= $u->role === 'referee' ? 'selected' : '' ?>>Sędzia</option>
-                                        </select>
-                                        <select name="is_active" style="padding: 4px 6px; font-size: 0.82rem; min-width: 90px;">
-                                            <option value="1" <?= $u->isActive ? 'selected' : '' ?>>Aktywne</option>
-                                            <option value="0" <?= !$u->isActive ? 'selected' : '' ?>>Zablokowane</option>
-                                        </select>
-                                        <button type="submit" class="btn btn-outline btn-sm">Zapisz</button>
-                                    </form>
-                                </td>
-                                <td>
-                                    <?php if ($u->id !== $currentUser->id): ?>
-                                        <form method="post" action="index.php?page=admin" style="display:inline;">
-                                            <?= CsrfService::inputField() ?>
-                                            <input type="hidden" name="admin_action" value="delete_user">
-                                            <input type="hidden" name="user_id" value="<?= $u->id ?>">
-                                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Usunąć użytkownika?');">Usuń</button>
-                                        </form>
-                                    <?php else: ?>
-                                        <span class="muted">-</span>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
+                            <option value="<?= $u->id ?>"><?= e($u->getFullName()) ?> (<?= e($u->email) ?>)</option>
                         <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="sub_plan_id">Pakiet abonamentowy</label>
+                    <select id="sub_plan_id" name="plan_id" data-picker-title="Wybierz pakiet" required>
+                        <?php foreach ($plans as $plan): ?>
+                            <option value="<?= $plan->id ?>"><?= e($plan->name) ?> (<?= number_format($plan->pricePln, 0, ',', ' ') ?> zł)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Aktywuj pakiet</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Lista Użytkowników Systemu</h2>
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Użytkownik</th>
+                        <th>Abonament</th>
+                        <th>Uprawnienia i Status</th>
+                        <th>Akcje</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($users as $u): ?>
+                        <?php $uSub = $subscriptionsMap[$u->id] ?? null; ?>
+                        <tr>
+                            <td><?= $u->id ?></td>
+                            <td>
+                                <strong><?= e($u->getFullName()) ?></strong><br>
+                                <small class="muted"><?= e($u->email) ?></small>
+                            </td>
+                            <td>
+                                <?php if ($uSub !== null): ?>
+                                    <span class="status-pill status-active"><?= e($uSub->planName) ?></span><br>
+                                    <small class="muted">do <?= e(date('d.m.Y', strtotime($uSub->expiresAt))) ?></small>
+                                <?php else: ?>
+                                    <span class="muted">Brak</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <form method="post" action="index.php?page=admin" class="inline-form" style="gap: 6px;">
+                                    <?= CsrfService::inputField() ?>
+                                    <input type="hidden" name="admin_action" value="update_user">
+                                    <input type="hidden" name="user_id" value="<?= $u->id ?>">
+                                    <select name="role" data-picker-title="Uprawnienia użytkownika" style="padding: 4px 6px; font-size: 0.82rem; min-width: 115px;">
+                                        <option value="user" <?= !$u->isAdmin() ? 'selected' : '' ?>>Użytkownik</option>
+                                        <option value="admin" <?= $u->isAdmin() ? 'selected' : '' ?>>Administrator</option>
+                                    </select>
+                                    <select name="is_active" data-picker-title="Status konta" style="padding: 4px 6px; font-size: 0.82rem; min-width: 90px;">
+                                        <option value="1" <?= $u->isActive ? 'selected' : '' ?>>Aktywne</option>
+                                        <option value="0" <?= !$u->isActive ? 'selected' : '' ?>>Zablokowane</option>
+                                    </select>
+                                    <button type="submit" class="btn btn-outline btn-sm">Zapisz</button>
+                                </form>
+                            </td>
+                            <td>
+                                <?php if ($u->id !== $currentUser->id): ?>
+                                    <form method="post" action="index.php?page=admin" style="display:inline;">
+                                        <?= CsrfService::inputField() ?>
+                                        <input type="hidden" name="admin_action" value="delete_user">
+                                        <input type="hidden" name="user_id" value="<?= $u->id ?>">
+                                        <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Usunąć użytkownika?');">Usuń</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="muted">-</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
     </div>
 <?php endif; ?>

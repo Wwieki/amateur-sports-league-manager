@@ -5,10 +5,37 @@ declare(strict_types=1);
 class AuthController
 {
     private AuthService $authService;
+    private SubscriptionRepository $subscriptionRepository;
+    private LeagueRepository $leagueRepository;
+    private LeagueRefereeRepository $leagueRefereeRepository;
+    private TeamRepository $teamRepository;
 
-    public function __construct(AuthService $authService)
-    {
+    public function __construct(
+        AuthService $authService,
+        SubscriptionRepository $subscriptionRepository,
+        LeagueRepository $leagueRepository,
+        LeagueRefereeRepository $leagueRefereeRepository,
+        TeamRepository $teamRepository
+    ) {
         $this->authService = $authService;
+        $this->subscriptionRepository = $subscriptionRepository;
+        $this->leagueRepository = $leagueRepository;
+        $this->leagueRefereeRepository = $leagueRefereeRepository;
+        $this->teamRepository = $teamRepository;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getProfileData(int $userId): array
+    {
+        return [
+            'activeSubscription' => $this->subscriptionRepository->findActiveByUserId($userId),
+            'subscriptionHistory' => $this->subscriptionRepository->findHistoryByUserId($userId),
+            'ownedLeagues' => $this->leagueRepository->findByOrganizerId($userId),
+            'refereeLeagues' => $this->leagueRefereeRepository->findLeaguesByRefereeId($userId),
+            'coachedTeams' => $this->teamRepository->findByCoachId($userId),
+        ];
     }
 
     public function handleLogin(): void
@@ -23,12 +50,13 @@ class AuthController
             $result = $this->authService->register(
                 (string) ($_POST['email'] ?? ''),
                 (string) ($_POST['password'] ?? ''),
-                (string) ($_POST['full_name'] ?? ''),
-                (string) ($_POST['role'] ?? 'coach')
+                (string) ($_POST['first_name'] ?? ''),
+                (string) ($_POST['last_name'] ?? ''),
+                (string) ($_POST['password_confirm'] ?? '')
             );
 
             if ($result['success']) {
-                $_SESSION['flash_success'] = 'Konto zostało utworzone i zalogowano pomyślnie.';
+                $_SESSION['flash_success'] = 'Konto zostało utworzone i zalogowano pomyślnie. Możesz teraz zarządzać drużynami lub wykupić abonament na własną ligę w zakładce Cennik.';
                 header('Location: index.php?page=home');
                 exit;
             }
@@ -44,7 +72,7 @@ class AuthController
 
         if ($result['success'] && isset($result['user'])) {
             $user = $result['user'];
-            $_SESSION['flash_success'] = 'Zalogowano jako ' . $user->fullName . ' (' . $user->getRoleLabel() . ').';
+            $_SESSION['flash_success'] = 'Zalogowano pomyślnie. Witaj, ' . $user->getFullName() . '!';
             header('Location: index.php?page=home');
             exit;
         }
@@ -72,7 +100,8 @@ class AuthController
         if ($action === 'update_profile') {
             $result = $this->authService->updateProfile(
                 $currentUser->id,
-                (string) ($_POST['full_name'] ?? ''),
+                (string) ($_POST['first_name'] ?? ''),
+                (string) ($_POST['last_name'] ?? ''),
                 (string) ($_POST['email'] ?? '')
             );
 

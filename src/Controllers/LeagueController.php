@@ -8,6 +8,8 @@ class LeagueController
     private TeamRepository $teamRepository;
     private MatchRepository $matchRepository;
     private UserRepository $userRepository;
+    private LeagueRefereeRepository $leagueRefereeRepository;
+    private SubscriptionRepository $subscriptionRepository;
     private StandingsService $standingsService;
     private ScheduleService $scheduleService;
     private AuthService $authService;
@@ -17,6 +19,8 @@ class LeagueController
         TeamRepository $teamRepository,
         MatchRepository $matchRepository,
         UserRepository $userRepository,
+        LeagueRefereeRepository $leagueRefereeRepository,
+        SubscriptionRepository $subscriptionRepository,
         StandingsService $standingsService,
         ScheduleService $scheduleService,
         AuthService $authService
@@ -25,6 +29,8 @@ class LeagueController
         $this->teamRepository = $teamRepository;
         $this->matchRepository = $matchRepository;
         $this->userRepository = $userRepository;
+        $this->leagueRefereeRepository = $leagueRefereeRepository;
+        $this->subscriptionRepository = $subscriptionRepository;
         $this->standingsService = $standingsService;
         $this->scheduleService = $scheduleService;
         $this->authService = $authService;
@@ -37,14 +43,22 @@ class LeagueController
         ?int $selectedLeagueId,
         ?int $roundFilter = null,
         ?int $teamFilter = null,
-        string $statsSort = 'goals'
+        string $statsSort = 'goals',
+        ?string $leagueSearch = null,
+        ?string $weekFilter = null
     ): array {
         $leagues = $this->leagueRepository->findAll();
         $activeLeague = null;
 
         if ($selectedLeagueId !== null) {
             $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+        } elseif ($leagueSearch !== null && trim($leagueSearch) !== '') {
+            $matched = $this->leagueRepository->search($leagueSearch);
+            if (count($matched) > 0) {
+                $activeLeague = $matched[0];
+            }
         }
+
         if ($activeLeague === null && count($leagues) > 0) {
             $activeLeague = $leagues[0];
         }
@@ -56,8 +70,14 @@ class LeagueController
         $standings = [];
         $matches = [];
         $allRounds = [];
+        $allWeeks = [];
         $approvedTeams = [];
         $playerStats = [];
+
+        $todayMidnight = strtotime(date('Y-m-d'));
+        $todayDow = (int) date('N', $todayMidnight);
+        $todayMondayTs = strtotime('-' . ($todayDow - 1) . ' days', $todayMidnight);
+        $todayMonday = date('Y-m-d', $todayMondayTs);
 
         if ($activeLeague !== null) {
             $approvedTeams = $this->teamRepository->findByLeagueId($activeLeague->id, true);
@@ -68,14 +88,60 @@ class LeagueController
 
             foreach ($allMatches as $m) {
                 $allRounds[$m->roundNumber] = $m->roundNumber;
+                if ($m->matchDate) {
+                    $ts = strtotime($m->matchDate);
+                    if ($ts !== false) {
+                        $dayMidnight = strtotime(date('Y-m-d', $ts));
+                        $dow = (int) date('N', $dayMidnight);
+                        $mondayTs = strtotime('-' . ($dow - 1) . ' days', $dayMidnight);
+                        $sundayTs = strtotime('+6 days', $mondayTs);
+                        $mondayIso = date('Y-m-d', $mondayTs);
+
+                        if (!isset($allWeeks[$mondayIso])) {
+                            $allWeeks[$mondayIso] = [
+                                'start' => $mondayIso,
+                                'end' => date('Y-m-d', $sundayTs),
+                                'label' => date('d.m', $mondayTs) . ' – ' . date('d.m.Y', $sundayTs),
+                                'is_current' => ($mondayIso === $todayMonday),
+                            ];
+                        }
+                    }
+                }
             }
             ksort($allRounds);
             $allRounds = array_values($allRounds);
+
+            if ($activeLeague->status === 'active' && !isset($allWeeks[$todayMonday])) {
+                $todaySundayTs = strtotime('+6 days', $todayMondayTs);
+                $allWeeks[$todayMonday] = [
+                    'start' => $todayMonday,
+                    'end' => date('Y-m-d', $todaySundayTs),
+                    'label' => date('d.m', $todayMondayTs) . ' – ' . date('d.m.Y', $todaySundayTs),
+                    'is_current' => true,
+                ];
+            }
+            ksort($allWeeks);
 
             if (($roundFilter !== null && $roundFilter > 0) || ($teamFilter !== null && $teamFilter > 0)) {
                 $matches = $this->matchRepository->findByLeagueId($activeLeague->id, $roundFilter, $teamFilter);
             } else {
                 $matches = $allMatches;
+            }
+
+            if ($weekFilter !== null) {
+                $weekStartTs = strtotime($weekFilter);
+                $weekEndIso = $weekStartTs !== false ? date('Y-m-d', strtotime('+6 days', $weekStartTs)) : $weekFilter;
+                $matches = array_values(array_filter($matches, static function (MatchGame $m) use ($weekFilter, $weekEndIso): bool {
+                    if (!$m->matchDate) {
+                        return false;
+                    }
+                    $ts = strtotime($m->matchDate);
+                    if ($ts === false) {
+                        return false;
+                    }
+                    $dayIso = date('Y-m-d', $ts);
+                    return $dayIso >= $weekFilter && $dayIso <= $weekEndIso;
+                }));
             }
         }
 
@@ -85,11 +151,14 @@ class LeagueController
             'standings' => $standings,
             'matches' => $matches,
             'allRounds' => $allRounds,
+            'allWeeks' => $allWeeks,
             'approvedTeams' => $approvedTeams,
             'playerStats' => $playerStats,
             'roundFilter' => $roundFilter,
+            'weekFilter' => $weekFilter,
             'teamFilter' => $teamFilter,
             'statsSort' => $statsSort,
+            'leagueSearch' => $leagueSearch,
         ];
     }
 
@@ -114,25 +183,75 @@ class LeagueController
      */
     public function getOrganizerData(?int $selectedLeagueId, ?int $editLeagueId): array
     {
-        $leagues = $this->leagueRepository->findAll();
-        $activeLeague = null;
+        $currentUser = $this->authService->getCurrentUser();
+        if ($currentUser === null) {
+            return [
+                'leagues' => [],
+                'activeLeague' => null,
+                'editLeague' => null,
+                'teams' => [],
+                'matches' => [],
+                'disputedMatches' => [],
+                'referees' => [],
+                'leagueReferees' => [],
+                'availableUsers' => [],
+                'activeSubscription' => null,
+                'ownedLeaguesCount' => 0,
+                'canCreateLeague' => false,
+                'organizerSubscription' => null,
+            ];
+        }
 
+        $leagues = $currentUser->isAdmin()
+            ? $this->leagueRepository->findAll()
+            : $this->leagueRepository->findByOrganizerId($currentUser->id);
+
+        $activeLeague = null;
         if ($selectedLeagueId !== null) {
-            $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+            foreach ($leagues as $l) {
+                if ($l->id === $selectedLeagueId) {
+                    $activeLeague = $l;
+                    break;
+                }
+            }
         }
         if ($activeLeague === null && count($leagues) > 0) {
             $activeLeague = $leagues[0];
         }
 
-        $editLeague = $editLeagueId !== null ? $this->leagueRepository->findById($editLeagueId) : null;
+        $editLeague = null;
+        if ($editLeagueId !== null) {
+            foreach ($leagues as $l) {
+                if ($l->id === $editLeagueId) {
+                    $editLeague = $l;
+                    break;
+                }
+            }
+        }
+
+        $activeSubscription = $this->subscriptionRepository->findActiveByUserId($currentUser->id);
+        $ownedLeaguesCount = $this->leagueRepository->countByOrganizerId($currentUser->id);
+        $canCreateLeague = $currentUser->isAdmin()
+            || ($activeSubscription !== null && $ownedLeaguesCount < $activeSubscription->maxLeagues);
+
+        $disputedMatches = $currentUser->isAdmin()
+            ? $this->matchRepository->findDisputed()
+            : $this->matchRepository->findDisputedByLeagueIds(array_map(static fn(League $l): int => $l->id, $leagues));
+
         $teams = [];
         $matches = [];
-        $disputedMatches = $this->matchRepository->findDisputed();
-        $referees = $this->userRepository->findByRole('referee');
+        $referees = [];
+        $leagueReferees = [];
+        $availableUsers = [];
+        $organizerSubscription = null;
 
         if ($activeLeague !== null) {
             $teams = $this->teamRepository->findByLeagueId($activeLeague->id, false);
             $matches = $this->matchRepository->findByLeagueId($activeLeague->id);
+            $leagueReferees = $this->leagueRefereeRepository->findRefereesByLeagueId($activeLeague->id);
+            $referees = $this->leagueRefereeRepository->findRefereeUsersByLeagueId($activeLeague->id);
+            $availableUsers = $this->userRepository->findActiveNotRefereeInLeague($activeLeague->id);
+            $organizerSubscription = $this->subscriptionRepository->findActiveByUserId($activeLeague->organizerId);
         }
 
         return [
@@ -143,7 +262,18 @@ class LeagueController
             'matches' => $matches,
             'disputedMatches' => $disputedMatches,
             'referees' => $referees,
+            'leagueReferees' => $leagueReferees,
+            'availableUsers' => $availableUsers,
+            'activeSubscription' => $activeSubscription,
+            'ownedLeaguesCount' => $ownedLeaguesCount,
+            'canCreateLeague' => $canCreateLeague,
+            'organizerSubscription' => $organizerSubscription,
         ];
+    }
+
+    private function canManageLeague(User $user, ?League $league): bool
+    {
+        return $league !== null && ($user->isAdmin() || $league->organizerId === $user->id);
     }
 
     public function handleOrganizerAction(): void
@@ -153,9 +283,9 @@ class LeagueController
         }
 
         $currentUser = $this->authService->getCurrentUser();
-        if ($currentUser === null || !in_array($currentUser->role, ['admin', 'organizer'], true)) {
-            $_SESSION['flash_error'] = 'Brak uprawnień. Zaloguj się jako Organizator Ligi lub Administrator.';
-            header('Location: index.php?page=organizer');
+        if ($currentUser === null) {
+            $_SESSION['flash_error'] = 'Zaloguj się, aby zarządzać swoimi ligami.';
+            header('Location: index.php?page=login');
             exit;
         }
 
@@ -163,8 +293,27 @@ class LeagueController
         $redirectLeagueId = (int) ($_POST['league_id'] ?? 0);
 
         if ($action === 'create_league') {
+            $activeSub = $this->subscriptionRepository->findActiveByUserId($currentUser->id);
+            $ownedCount = $this->leagueRepository->countByOrganizerId($currentUser->id);
+
+            if (!$currentUser->isAdmin()) {
+                if ($activeSub === null) {
+                    $_SESSION['flash_error'] = 'Aby utworzyć własną ligę, wykup abonament w zakładce Cennik.';
+                    header('Location: index.php?page=pricing');
+                    exit;
+                }
+                if ($ownedCount >= $activeSub->maxLeagues) {
+                    $_SESSION['flash_error'] = 'Osiągnięto limit lig (' . $activeSub->maxLeagues . ') w Twoim pakiecie. Rozszerz abonament w zakładce Cennik.';
+                    header('Location: index.php?page=pricing');
+                    exit;
+                }
+            }
+
             $name = trim((string) ($_POST['name'] ?? ''));
             $discipline = trim((string) ($_POST['discipline'] ?? 'Piłka nożna'));
+            if (!in_array($discipline, League::DISCIPLINES, true)) {
+                $discipline = 'Piłka nożna';
+            }
             $season = trim((string) ($_POST['season'] ?? ''));
             $pointsWin = (int) ($_POST['points_win'] ?? 3);
             $pointsDraw = (int) ($_POST['points_draw'] ?? 1);
@@ -177,6 +326,18 @@ class LeagueController
                 exit;
             }
 
+            $projectRoot = dirname(__DIR__, 2);
+            $iconPath = null;
+            if (isset($_FILES['league_icon']) && ($_FILES['league_icon']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $upload = LeagueIconService::uploadPng($_FILES['league_icon'], $projectRoot);
+                if (!$upload['success']) {
+                    $_SESSION['flash_error'] = $upload['error'] ?? 'Nie udało się zapisać ikony ligi.';
+                    header('Location: index.php?page=organizer');
+                    exit;
+                }
+                $iconPath = $upload['path'];
+            }
+
             $newLeagueId = $this->leagueRepository->create(
                 $currentUser->id,
                 $name,
@@ -185,7 +346,8 @@ class LeagueController
                 $pointsWin,
                 $pointsDraw,
                 $pointsLoss,
-                $rules !== '' ? $rules : null
+                $rules !== '' ? $rules : null,
+                $iconPath
             );
 
             $_SESSION['flash_success'] = 'Utworzono nowe rozgrywki: ' . $name . '.';
@@ -195,8 +357,18 @@ class LeagueController
 
         if ($action === 'update_league') {
             $leagueId = (int) ($_POST['league_id'] ?? 0);
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do edycji tej ligi.';
+                header('Location: index.php?page=organizer');
+                exit;
+            }
+
             $name = trim((string) ($_POST['name'] ?? ''));
             $discipline = trim((string) ($_POST['discipline'] ?? 'Piłka nożna'));
+            if (!in_array($discipline, League::DISCIPLINES, true) && $discipline !== $league->discipline) {
+                $discipline = 'Piłka nożna';
+            }
             $season = trim((string) ($_POST['season'] ?? ''));
             $pointsWin = (int) ($_POST['points_win'] ?? 3);
             $pointsDraw = (int) ($_POST['points_draw'] ?? 1);
@@ -208,10 +380,29 @@ class LeagueController
                 $status = 'registration';
             }
 
-            if ($leagueId <= 0 || $name === '' || $season === '') {
+            if ($name === '' || $season === '') {
                 $_SESSION['flash_error'] = 'Nazwa ligi i sezon są wymagane.';
                 header('Location: index.php?page=organizer&league_id=' . $leagueId);
                 exit;
+            }
+
+            $projectRoot = dirname(__DIR__, 2);
+            $iconPath = $league->iconPath;
+            if (($_POST['remove_icon'] ?? '') === '1') {
+                LeagueIconService::deleteIcon($league->iconPath, $projectRoot);
+                $iconPath = null;
+            }
+            if (isset($_FILES['league_icon']) && ($_FILES['league_icon']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $upload = LeagueIconService::uploadPng($_FILES['league_icon'], $projectRoot);
+                if (!$upload['success']) {
+                    $_SESSION['flash_error'] = $upload['error'] ?? 'Nie udało się zapisać ikony ligi.';
+                    header('Location: index.php?page=organizer&league_id=' . $leagueId . '&edit_league_id=' . $leagueId);
+                    exit;
+                }
+                if ($iconPath !== null && $iconPath !== $upload['path']) {
+                    LeagueIconService::deleteIcon($iconPath, $projectRoot);
+                }
+                $iconPath = $upload['path'];
             }
 
             $this->leagueRepository->update(
@@ -223,7 +414,8 @@ class LeagueController
                 $pointsDraw,
                 $pointsLoss,
                 $rules !== '' ? $rules : null,
-                $status
+                $status,
+                $iconPath
             );
 
             $_SESSION['flash_success'] = 'Zaktualizowano ustawienia ligi.';
@@ -233,34 +425,119 @@ class LeagueController
 
         if ($action === 'delete_league') {
             $leagueId = (int) ($_POST['league_id'] ?? 0);
-            if ($leagueId > 0) {
-                $this->leagueRepository->delete($leagueId);
-                $_SESSION['flash_success'] = 'Usunięto rozgrywki wraz z drużynami i terminarzem.';
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do usunięcia tej ligi.';
+                header('Location: index.php?page=organizer');
+                exit;
             }
+
+            LeagueIconService::deleteIcon($league->iconPath, dirname(__DIR__, 2));
+            $this->leagueRepository->delete($leagueId);
+            $_SESSION['flash_success'] = 'Usunięto rozgrywki wraz z drużynami i terminarzem.';
             header('Location: index.php?page=organizer');
+            exit;
+        }
+
+        if ($action === 'assign_referee') {
+            $leagueId = (int) ($_POST['league_id'] ?? 0);
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do zarządzania sędziami tej ligi.';
+                header('Location: index.php?page=organizer');
+                exit;
+            }
+
+            $targetUserId = (int) ($_POST['referee_user_id'] ?? 0);
+            $targetEmail = trim((string) ($_POST['referee_email'] ?? ''));
+
+            $targetUser = null;
+            if ($targetUserId > 0) {
+                $targetUser = $this->userRepository->findById($targetUserId);
+            } elseif ($targetEmail !== '') {
+                $targetUser = $this->userRepository->findByEmail($targetEmail);
+            }
+
+            if ($targetUser === null || !$targetUser->isActive) {
+                $_SESSION['flash_error'] = 'Nie znaleziono aktywnego użytkownika do przypisania jako sędzia.';
+                header('Location: index.php?page=organizer&league_id=' . $leagueId);
+                exit;
+            }
+
+            if (!$currentUser->isAdmin()) {
+                $orgSub = $this->subscriptionRepository->findActiveByUserId($league->organizerId);
+                $currentRefCount = $this->leagueRefereeRepository->countByLeagueId($league->id);
+                if ($orgSub !== null && $currentRefCount >= $orgSub->maxRefereesPerLeague) {
+                    $_SESSION['flash_error'] = 'Osiągnięto limit sędziów (' . $orgSub->maxRefereesPerLeague . ') dla tej ligi w Twoim pakiecie.';
+                    header('Location: index.php?page=organizer&league_id=' . $leagueId);
+                    exit;
+                }
+            }
+
+            if ($this->leagueRefereeRepository->assign($league->id, $targetUser->id, $currentUser->id)) {
+                $_SESSION['flash_success'] = 'Nadano uprawnienia sędziego w tej lidze użytkownikowi: ' . $targetUser->getFullName() . '.';
+            } else {
+                $_SESSION['flash_error'] = 'Ten użytkownik jest już przypisany jako sędzia w tej lidze.';
+            }
+
+            header('Location: index.php?page=organizer&league_id=' . $leagueId);
+            exit;
+        }
+
+        if ($action === 'remove_referee') {
+            $leagueId = (int) ($_POST['league_id'] ?? 0);
+            $refereeUserId = (int) ($_POST['referee_user_id'] ?? 0);
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do zarządzania sędziami tej ligi.';
+                header('Location: index.php?page=organizer');
+                exit;
+            }
+
+            if ($refereeUserId > 0) {
+                $this->leagueRefereeRepository->remove($league->id, $refereeUserId);
+                $_SESSION['flash_success'] = 'Odebrano uprawnienia sędziego w tej lidze.';
+            }
+
+            header('Location: index.php?page=organizer&league_id=' . $leagueId);
             exit;
         }
 
         if ($action === 'approve_team' || $action === 'unapprove_team') {
             $teamId = (int) ($_POST['team_id'] ?? 0);
-            if ($teamId > 0) {
-                $approve = ($action === 'approve_team');
-                $this->teamRepository->setApproval($teamId, $approve);
-                $_SESSION['flash_success'] = $approve
-                    ? 'Zatwierdzono uczestnictwo drużyny w lidze.'
-                    : 'Cofnięto zatwierdzenie drużyny.';
+            $team = $teamId > 0 ? $this->teamRepository->findById($teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do zarządzania tą drużyną.';
+                header('Location: index.php?page=organizer');
+                exit;
             }
-            header('Location: index.php?page=organizer&league_id=' . $redirectLeagueId);
+
+            $approve = ($action === 'approve_team');
+            $this->teamRepository->setApproval($teamId, $approve);
+            $_SESSION['flash_success'] = $approve
+                ? 'Zatwierdzono uczestnictwo drużyny w lidze.'
+                : 'Cofnięto zatwierdzenie drużyny.';
+            header('Location: index.php?page=organizer&league_id=' . $league->id);
             exit;
         }
 
         if ($action === 'delete_team') {
             $teamId = (int) ($_POST['team_id'] ?? 0);
-            if ($teamId > 0) {
-                $this->teamRepository->delete($teamId);
-                $_SESSION['flash_success'] = 'Usunięto drużynę z ligi.';
+            $team = $teamId > 0 ? $this->teamRepository->findById($teamId) : null;
+            $league = $team !== null ? $this->leagueRepository->findById($team->leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do usunięcia tej drużyny.';
+                header('Location: index.php?page=organizer');
+                exit;
             }
-            header('Location: index.php?page=organizer&league_id=' . $redirectLeagueId);
+
+            $this->teamRepository->delete($teamId);
+            $_SESSION['flash_success'] = 'Usunięto drużynę z ligi.';
+            header('Location: index.php?page=organizer&league_id=' . $league->id);
             exit;
         }
 
@@ -273,11 +550,15 @@ class LeagueController
             $refereeIdRaw = (int) ($_POST['referee_id'] ?? 0);
             $refereeId = $refereeIdRaw > 0 ? $refereeIdRaw : null;
 
-            $league = $this->leagueRepository->findById($leagueId);
-            if ($league === null) {
-                $_SESSION['flash_error'] = 'Wybrana liga nie istnieje.';
+            $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do wygenerowania terminarza tej ligi.';
                 header('Location: index.php?page=organizer');
                 exit;
+            }
+
+            if ($refereeId !== null && !$this->leagueRefereeRepository->isRefereeForLeague($league->id, $refereeId)) {
+                $refereeId = null;
             }
 
             $teams = $this->teamRepository->findByLeagueId($league->id, true);
@@ -308,44 +589,72 @@ class LeagueController
 
         if ($action === 'update_match') {
             $matchId = (int) ($_POST['match_id'] ?? 0);
+            $match = $matchId > 0 ? $this->matchRepository->findById($matchId) : null;
+            $league = $match !== null ? $this->leagueRepository->findById($match->leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do edycji tego meczu.';
+                header('Location: index.php?page=organizer');
+                exit;
+            }
+
             $matchDateRaw = trim((string) ($_POST['match_date'] ?? ''));
             $venue = trim((string) ($_POST['venue'] ?? ''));
             $refereeIdRaw = (int) ($_POST['referee_id'] ?? 0);
+            $refereeId = $refereeIdRaw > 0 ? $refereeIdRaw : null;
 
-            if ($matchId > 0) {
-                $matchDate = $matchDateRaw !== ''
-                    ? str_replace('T', ' ', $matchDateRaw) . (strlen($matchDateRaw) === 16 ? ':00' : '')
-                    : null;
-                $this->matchRepository->updateDetails(
-                    $matchId,
-                    $matchDate,
-                    $venue !== '' ? $venue : null,
-                    $refereeIdRaw > 0 ? $refereeIdRaw : null
-                );
-                $_SESSION['flash_success'] = 'Zaktualizowano termin, miejsce i sędziego spotkania.';
+            if ($refereeId !== null && !$this->leagueRefereeRepository->isRefereeForLeague($league->id, $refereeId)) {
+                $_SESSION['flash_error'] = 'Wybrany użytkownik nie ma uprawnień sędziego w tej lidze. Najpierw przypisz go do ligi.';
+                header('Location: index.php?page=organizer&league_id=' . $league->id);
+                exit;
             }
 
-            header('Location: index.php?page=organizer&league_id=' . $redirectLeagueId);
+            $matchDate = $matchDateRaw !== ''
+                ? str_replace('T', ' ', $matchDateRaw) . (strlen($matchDateRaw) === 16 ? ':00' : '')
+                : null;
+            $this->matchRepository->updateDetails(
+                $matchId,
+                $matchDate,
+                $venue !== '' ? $venue : null,
+                $refereeId
+            );
+            $_SESSION['flash_success'] = 'Zaktualizowano termin, miejsce i sędziego spotkania.';
+
+            header('Location: index.php?page=organizer&league_id=' . $league->id);
             exit;
         }
 
         if ($action === 'delete_match') {
             $matchId = (int) ($_POST['match_id'] ?? 0);
-            if ($matchId > 0) {
-                $this->matchRepository->delete($matchId);
-                $_SESSION['flash_success'] = 'Usunięto mecz z terminarza.';
+            $match = $matchId > 0 ? $this->matchRepository->findById($matchId) : null;
+            $league = $match !== null ? $this->leagueRepository->findById($match->leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do usunięcia tego meczu.';
+                header('Location: index.php?page=organizer');
+                exit;
             }
-            header('Location: index.php?page=organizer&league_id=' . $redirectLeagueId);
+
+            $this->matchRepository->delete($matchId);
+            $_SESSION['flash_success'] = 'Usunięto mecz z terminarza.';
+            header('Location: index.php?page=organizer&league_id=' . $league->id);
             exit;
         }
 
         if ($action === 'resolve_dispute') {
             $matchId = (int) ($_POST['match_id'] ?? 0);
-            if ($matchId > 0) {
-                $this->matchRepository->resolveDispute($matchId);
-                $_SESSION['flash_success'] = 'Spór został rozstrzygnięty i protokół zatwierdzono.';
+            $match = $matchId > 0 ? $this->matchRepository->findById($matchId) : null;
+            $league = $match !== null ? $this->leagueRepository->findById($match->leagueId) : null;
+
+            if (!$this->canManageLeague($currentUser, $league)) {
+                $_SESSION['flash_error'] = 'Brak uprawnień do rozstrzygnięcia tego sporu.';
+                header('Location: index.php?page=organizer');
+                exit;
             }
-            header('Location: index.php?page=organizer&league_id=' . $redirectLeagueId);
+
+            $this->matchRepository->resolveDispute($matchId);
+            $_SESSION['flash_success'] = 'Spór został rozstrzygnięty i protokół zatwierdzono.';
+            header('Location: index.php?page=organizer&league_id=' . ($redirectLeagueId > 0 ? $redirectLeagueId : $league->id));
             exit;
         }
     }

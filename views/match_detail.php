@@ -7,7 +7,7 @@
 <section class="page-header">
     <div>
         <h1>Szczegóły Spotkania</h1>
-        <p class="subtitle">Publiczny protokół oraz historia zdarzeń meczowych.</p>
+        <p class="subtitle">Wynik spotkania oraz przebieg zdarzeń meczowych.</p>
     </div>
     <div>
         <a href="index.php?page=home<?= $league ? '&league_id=' . $league->id : '' ?>" class="btn btn-outline btn-sm">Powrót do terminarza</a>
@@ -20,11 +20,14 @@
     </div>
 <?php else: ?>
     <div class="card match-hero">
-        <div class="muted" style="margin-bottom: 10px;">
-            <?= $league ? e($league->name) . ' (' . e($league->season) . ') | ' : '' ?>
-            Kolejka <?= (int) $match->roundNumber ?> |
+        <div class="muted" style="margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;">
+            <?php if ($league !== null): ?>
+                <?= LeagueIconService::renderIconHtml($league, 'league-icon-sm') ?>
+                <span><?= e($league->name) ?> (<?= e($league->season) ?>) |</span>
+            <?php endif; ?>
+            <span>Kolejka <?= (int) $match->roundNumber ?> |
             <?= $match->matchDate ? e(date('d.m.Y H:i', strtotime($match->matchDate))) : 'Termin do ustalenia' ?>
-            <?= $match->venue ? ' | ' . e($match->venue) : '' ?>
+            <?= $match->venue ? ' | ' . e($match->venue) : '' ?></span>
         </div>
 
         <div class="match-hero-score">
@@ -42,7 +45,7 @@
         <div class="match-hero-meta">
             <span><strong>Sędzia:</strong> <?= e($match->refereeName ?? 'Nieprzypisany') ?></span>
             <span><strong>Status meczu:</strong> <span class="status-pill status-<?= e($match->status) ?>"><?= $match->status === 'finished' ? 'Zakończony' : 'Zaplanowany' ?></span></span>
-            <?php if ($match->status === 'finished'): ?>
+            <?php if (!empty($currentUser) && $match->status === 'finished'): ?>
                 <span><strong>Status protokołu:</strong> <span class="status-pill protocol-<?= e($match->protocolStatus) ?>"><?= e($match->getProtocolStatusLabel()) ?></span></span>
             <?php endif; ?>
         </div>

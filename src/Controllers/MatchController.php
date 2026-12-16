@@ -7,17 +7,20 @@ class MatchController
     private LeagueRepository $leagueRepository;
     private MatchRepository $matchRepository;
     private PlayerRepository $playerRepository;
+    private LeagueRefereeRepository $leagueRefereeRepository;
     private AuthService $authService;
 
     public function __construct(
         LeagueRepository $leagueRepository,
         MatchRepository $matchRepository,
         PlayerRepository $playerRepository,
+        LeagueRefereeRepository $leagueRefereeRepository,
         AuthService $authService
     ) {
         $this->leagueRepository = $leagueRepository;
         $this->matchRepository = $matchRepository;
         $this->playerRepository = $playerRepository;
+        $this->leagueRefereeRepository = $leagueRefereeRepository;
         $this->authService = $authService;
     }
 
@@ -26,39 +29,78 @@ class MatchController
      */
     public function getProtocolPageData(?int $selectedLeagueId, ?int $selectedMatchId): array
     {
-        $leagues = $this->leagueRepository->findAll();
-        $activeLeague = null;
+        $currentUser = $this->authService->getCurrentUser();
+        if ($currentUser === null) {
+            return [
+                'leagues' => [],
+                'activeLeague' => null,
+                'matches' => [],
+                'activeMatch' => null,
+                'matchPlayers' => [],
+                'matchEvents' => [],
+                'isLeagueOrganizer' => false,
+                'isLeagueReferee' => false,
+                'canEditProtocol' => false,
+                'isCoachForMatch' => false,
+            ];
+        }
 
+        $leagues = $currentUser->isAdmin()
+            ? $this->leagueRepository->findAll()
+            : $this->leagueRepository->findLeaguesForProtocolUser($currentUser->id);
+
+        $activeLeague = null;
         if ($selectedLeagueId !== null) {
-            $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+            foreach ($leagues as $l) {
+                if ($l->id === $selectedLeagueId) {
+                    $activeLeague = $l;
+                    break;
+                }
+            }
         }
         if ($activeLeague === null && count($leagues) > 0) {
             $activeLeague = $leagues[0];
         }
 
-        $currentUser = $this->authService->getCurrentUser();
         $matches = [];
         $activeMatch = null;
         $matchPlayers = [];
         $matchEvents = [];
+        $isLeagueOrganizer = false;
+        $isLeagueReferee = false;
+        $canEditProtocol = false;
+        $isCoachForMatch = false;
 
         if ($activeLeague !== null) {
+            $isLeagueOrganizer = $currentUser->isAdmin() || $activeLeague->organizerId === $currentUser->id;
+            $isLeagueReferee = $this->leagueRefereeRepository->isRefereeForLeague($activeLeague->id, $currentUser->id);
+
             $allMatches = $this->matchRepository->findByLeagueId($activeLeague->id);
 
-            if ($currentUser !== null && $currentUser->role === 'coach') {
+            if ($isLeagueOrganizer) {
+                $matches = $allMatches;
+            } elseif ($isLeagueReferee) {
+                foreach ($allMatches as $m) {
+                    $isAssignedToMatch = $m->refereeId === null || $m->refereeId === $currentUser->id;
+                    $isCoachInMatch = $m->homeCoachId === $currentUser->id || $m->awayCoachId === $currentUser->id;
+                    if ($isAssignedToMatch || $isCoachInMatch) {
+                        $matches[] = $m;
+                    }
+                }
+            } else {
                 foreach ($allMatches as $m) {
                     if ($m->homeCoachId === $currentUser->id || $m->awayCoachId === $currentUser->id) {
                         $matches[] = $m;
                     }
                 }
-            } else {
-                $matches = $allMatches;
             }
 
             if ($selectedMatchId !== null) {
-                $candidate = $this->matchRepository->findById($selectedMatchId);
-                if ($candidate !== null && $candidate->leagueId === $activeLeague->id) {
-                    $activeMatch = $candidate;
+                foreach ($matches as $m) {
+                    if ($m->id === $selectedMatchId) {
+                        $activeMatch = $m;
+                        break;
+                    }
                 }
             }
 
@@ -80,6 +122,12 @@ class MatchController
                     'away' => $this->playerRepository->findByTeamId($activeMatch->awayTeamId),
                 ];
                 $matchEvents = $this->matchRepository->getEventsByMatchId($activeMatch->id);
+
+                $isRefereeForMatch = $isLeagueReferee
+                    && ($activeMatch->refereeId === null || $activeMatch->refereeId === $currentUser->id);
+                $canEditProtocol = $isLeagueOrganizer || $isRefereeForMatch;
+                $isCoachForMatch = $activeMatch->homeCoachId === $currentUser->id
+                    || $activeMatch->awayCoachId === $currentUser->id;
             }
         }
 
@@ -90,6 +138,10 @@ class MatchController
             'activeMatch' => $activeMatch,
             'matchPlayers' => $matchPlayers,
             'matchEvents' => $matchEvents,
+            'isLeagueOrganizer' => $isLeagueOrganizer,
+            'isLeagueReferee' => $isLeagueReferee,
+            'canEditProtocol' => $canEditProtocol,
+            'isCoachForMatch' => $isCoachForMatch,
         ];
     }
 
@@ -117,13 +169,21 @@ class MatchController
             exit;
         }
 
-        $isOrganizerOrAdmin = in_array($currentUser->role, ['admin', 'organizer'], true);
-        $isAssignedReferee = $currentUser->role === 'referee' && ($match->refereeId === null || $match->refereeId === $currentUser->id);
+        $league = $this->leagueRepository->findById($match->leagueId);
+        if ($league === null) {
+            $_SESSION['flash_error'] = 'Liga dla tego spotkania nie istnieje.';
+            header('Location: index.php?page=protocol');
+            exit;
+        }
+
+        $isLeagueOrganizer = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+        $isLeagueReferee = $this->leagueRefereeRepository->isRefereeForLeague($league->id, $currentUser->id);
+        $isAssignedReferee = $isLeagueReferee && ($match->refereeId === null || $match->refereeId === $currentUser->id);
 
         if (in_array($action, ['save_score', 'add_event', 'delete_event', 'resolve_dispute'], true)) {
-            if (!$isOrganizerOrAdmin && !$isAssignedReferee) {
+            if (!$isLeagueOrganizer && !$isAssignedReferee) {
                 $_SESSION['flash_error'] = 'Brak uprawnień do edycji tego protokołu meczowego.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
         }
@@ -134,14 +194,14 @@ class MatchController
 
             if ($homeScore < 0 || $awayScore < 0) {
                 $_SESSION['flash_error'] = 'Wynik meczu nie może być ujemny.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
-            $refereeToSave = $currentUser->role === 'referee' ? $currentUser->id : $match->refereeId;
+            $refereeToSave = ($isLeagueReferee && !$isLeagueOrganizer) ? $currentUser->id : $match->refereeId;
             $this->matchRepository->updateScore($matchId, $homeScore, $awayScore, $refereeToSave);
             $_SESSION['flash_success'] = 'Zatwierdzono wynik meczu. Tabela ligowa została zaktualizowana.';
-            header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
 
@@ -154,13 +214,26 @@ class MatchController
             $allowedTypes = ['goal', 'assist', 'yellow_card', 'red_card'];
             if ($playerId <= 0 || !in_array($eventType, $allowedTypes, true)) {
                 $_SESSION['flash_error'] = 'Wybierz zawodnika i typ zdarzenia.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+                exit;
+            }
+
+            $player = $this->playerRepository->findById($playerId);
+            if ($player === null || !in_array($player->teamId, [$match->homeTeamId, $match->awayTeamId], true)) {
+                $_SESSION['flash_error'] = 'Wybrany zawodnik nie należy do drużyn grających w tym meczu.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+                exit;
+            }
+
+            if ($minute !== null && ($minute < 1 || $minute > 130)) {
+                $_SESSION['flash_error'] = 'Minuta zdarzenia musi być w zakresie od 1 do 130.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
             $this->matchRepository->addEvent($matchId, $playerId, $eventType, $minute);
             $_SESSION['flash_success'] = 'Dodano zdarzenie do protokołu meczowego.';
-            header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
 
@@ -171,20 +244,20 @@ class MatchController
                 $this->matchRepository->deleteEvent($eventId);
                 $_SESSION['flash_success'] = 'Usunięto zdarzenie z protokołu.';
             }
-            header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
 
         if ($action === 'resolve_dispute') {
-            if (!$isOrganizerOrAdmin) {
-                $_SESSION['flash_error'] = 'Tylko Organizator Ligi lub Administrator może rozstrzygnąć spór.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            if (!$isLeagueOrganizer) {
+                $_SESSION['flash_error'] = 'Tylko Organizator tej ligi lub Administrator może rozstrzygnąć spór.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
             $this->matchRepository->resolveDispute($matchId);
             $_SESSION['flash_success'] = 'Spór został rozstrzygnięty, a protokół oznaczono jako zatwierdzony.';
-            header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
 
@@ -192,15 +265,15 @@ class MatchController
             $isHomeCoach = $match->homeCoachId === $currentUser->id;
             $isAwayCoach = $match->awayCoachId === $currentUser->id;
 
-            if (!$isOrganizerOrAdmin && !$isHomeCoach && !$isAwayCoach) {
-                $_SESSION['flash_error'] = 'Tylko trener jednej z drużyn biorących udział w meczu może zweryfikować protokół.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+            if (!$isLeagueOrganizer && !$isHomeCoach && !$isAwayCoach) {
+                $_SESSION['flash_error'] = 'Tylko opiekun jednej z drużyn biorących udział w meczu może zweryfikować protokół.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
             if ($match->status !== 'finished') {
                 $_SESSION['flash_error'] = 'Protokół można zweryfikować dopiero po wpisaniu wyniku przez sędziego.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
@@ -208,7 +281,7 @@ class MatchController
                 $side = $isAwayCoach && !$isHomeCoach ? 'away' : 'home';
                 $this->matchRepository->verifyProtocolByCoach($matchId, $side);
                 $_SESSION['flash_success'] = 'Protokół meczowy został potwierdzony.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
@@ -216,13 +289,13 @@ class MatchController
                 $note = trim((string) ($_POST['dispute_note'] ?? ''));
                 if ($note === '') {
                     $_SESSION['flash_error'] = 'Podaj uzasadnienie zgłoszenia sporu do protokołu.';
-                    header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                    header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                     exit;
                 }
 
                 $this->matchRepository->disputeProtocol($matchId, $note);
-                $_SESSION['flash_success'] = 'Zgłoszono zastrzeżenie do protokołu. Organizator Ligi rozpatrzy sprawę.';
-                header('Location: index.php?page=protocol&league_id=' . $leagueId . '&match_id=' . $matchId);
+                $_SESSION['flash_success'] = 'Zgłoszono zastrzeżenie do protokołu. Organizator rozpatrzy sprawę.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
         }

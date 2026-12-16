@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Menedżer Amatorskich Lig Sportowych</title>
+    <title>LigaSportowa - Organizacja Rozgrywek</title>
     <link rel="stylesheet" href="public/css/style.css">
 </head>
 <body>
@@ -23,19 +23,23 @@
                    class="nav-link <?= $page === 'teams' ? 'active' : '' ?>">
                     Drużyny i Kadry
                 </a>
-                <?php if ($currentUser !== null && in_array($currentUser->role, ['admin', 'organizer'], true)): ?>
+                <a href="index.php?page=pricing"
+                   class="nav-link <?= $page === 'pricing' ? 'active' : '' ?>">
+                    Cennik
+                </a>
+                <?php if ($currentUser !== null): ?>
                     <a href="index.php?page=organizer<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
                        class="nav-link <?= $page === 'organizer' ? 'active' : '' ?>">
-                        Panel Organizatora
+                        Moje Ligi
                     </a>
                 <?php endif; ?>
-                <?php if ($currentUser !== null): ?>
+                <?php if (!empty($hasProtocolAccess)): ?>
                     <a href="index.php?page=protocol<?= isset($selectedLeagueId) && $selectedLeagueId ? '&league_id=' . (int) $selectedLeagueId : '' ?>"
                        class="nav-link <?= $page === 'protocol' ? 'active' : '' ?>">
                         Protokół Meczowy
                     </a>
                 <?php endif; ?>
-                <?php if ($currentUser !== null && $currentUser->role === 'admin'): ?>
+                <?php if ($currentUser !== null && $currentUser->isAdmin()): ?>
                     <a href="index.php?page=admin"
                        class="nav-link <?= $page === 'admin' ? 'active' : '' ?>">
                         Panel Admina
@@ -46,12 +50,11 @@
             <div class="user-bar">
                 <?php if ($currentUser !== null): ?>
                     <a href="index.php?page=profile" class="user-badge <?= $page === 'profile' ? 'active' : '' ?>" title="Zarządzaj profilem">
-                        <strong><?= e($currentUser->fullName) ?></strong>
-                        <small><?= e($currentUser->getRoleLabel()) ?> | Mój Profil</small>
+                        <strong><?= e($currentUser->getFullName()) ?></strong>
+                        <small><?= $currentUser->isAdmin() ? 'Administrator | Mój Profil' : 'Mój Profil' ?></small>
                     </a>
                     <a href="index.php?page=logout" class="btn btn-outline btn-sm">Wyloguj</a>
                 <?php else: ?>
-                    <span class="guest-badge">Tryb: Gość</span>
                     <a href="index.php?page=login" class="btn btn-primary btn-sm">Zaloguj się</a>
                 <?php endif; ?>
             </div>

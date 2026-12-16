@@ -5,36 +5,38 @@
 /** @var Team[] $manageableTeams */
 /** @var Player|null $editPlayer */
 /** @var User|null $currentUser */
+/** @var bool $isLeagueManager */
 
-$canRegisterTeam = $currentUser !== null && in_array($currentUser->role, ['admin', 'organizer', 'coach'], true);
+$canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeagueManager || $activeLeague->status !== 'finished');
 ?>
 
 <section class="page-header">
     <div>
         <h1>Drużyny i Kadry Zawodników</h1>
-        <p class="subtitle">Przegląd zespołów oraz pełne zarządzanie kadrą (Trener / Organizator).</p>
+        <p class="subtitle">Przegląd zespołów, zgłaszanie drużyn oraz zarządzanie kadrą zawodników.</p>
     </div>
 
-    <?php if (count($leagues) > 0): ?>
-        <form method="get" action="index.php" class="league-selector">
-            <input type="hidden" name="page" value="teams">
-            <label for="league_id">Wybierz ligę:</label>
-            <select name="league_id" id="league_id" onchange="this.form.submit()">
-                <?php foreach ($leagues as $league): ?>
-                    <option value="<?= $league->id ?>" <?= $activeLeague && $activeLeague->id === $league->id ? 'selected' : '' ?>>
-                        <?= e($league->name) ?> (<?= e($league->season) ?>)
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </form>
-    <?php endif; ?>
+    <?php
+    $searchTargetPage = 'teams';
+    require __DIR__ . '/partials/league_search.php';
+    ?>
 </section>
 
 <?php if ($activeLeague === null): ?>
     <div class="card">
-        <p>Brak lig w systemie. Najpierw utwórz ligę w Panelu Organizatora.</p>
+        <p>Brak dostępnych lig.</p>
     </div>
 <?php else: ?>
+    <div class="league-meta-bar card">
+        <div class="league-meta-title">
+            <?= LeagueIconService::renderIconHtml($activeLeague, 'league-icon-sm') ?>
+            <div>
+                <strong><?= e($activeLeague->name) ?></strong>
+                <div class="muted" style="font-size: 0.84rem;"><?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?></div>
+            </div>
+        </div>
+        <div><span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span></div>
+    </div>
     <?php if ($canRegisterTeam): ?>
         <div class="grid-two-col">
             <div class="card">
@@ -101,7 +103,7 @@ $canRegisterTeam = $currentUser !== null && in_array($currentUser->role, ['admin
 
                             <div class="form-group">
                                 <label for="team_id">Drużyna</label>
-                                <select id="team_id" name="team_id" required>
+                                <select id="team_id" name="team_id" data-picker-title="Wybierz drużynę" required>
                                     <?php foreach ($manageableTeams as $mt): ?>
                                         <option value="<?= $mt->id ?>"><?= e($mt->name) ?></option>
                                     <?php endforeach; ?>
@@ -135,10 +137,6 @@ $canRegisterTeam = $currentUser !== null && in_array($currentUser->role, ['admin
                     <?php endif; ?>
                 <?php endif; ?>
             </div>
-        </div>
-    <?php else: ?>
-        <div class="alert alert-info">
-            Przeglądasz kadry w trybie tylko do odczytu. Aby zgłosić drużynę lub zarządzać kadrą, <a href="index.php?page=login">zaloguj się jako Trener lub Organizator</a>.
         </div>
     <?php endif; ?>
 

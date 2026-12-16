@@ -10,6 +10,7 @@ class AdminController
     private TeamRepository $teamRepository;
     private PlayerRepository $playerRepository;
     private MatchRepository $matchRepository;
+    private SubscriptionRepository $subscriptionRepository;
     private AuthService $authService;
 
     public function __construct(
@@ -19,6 +20,7 @@ class AdminController
         TeamRepository $teamRepository,
         PlayerRepository $playerRepository,
         MatchRepository $matchRepository,
+        SubscriptionRepository $subscriptionRepository,
         AuthService $authService
     ) {
         $this->db = $db;
@@ -27,6 +29,7 @@ class AdminController
         $this->teamRepository = $teamRepository;
         $this->playerRepository = $playerRepository;
         $this->matchRepository = $matchRepository;
+        $this->subscriptionRepository = $subscriptionRepository;
         $this->authService = $authService;
     }
 
@@ -49,6 +52,8 @@ class AdminController
 
         return [
             'users' => $this->userRepository->findAll(),
+            'plans' => $this->subscriptionRepository->findAllPlans(),
+            'subscriptionsMap' => $this->subscriptionRepository->findActiveSubscriptionsMap(),
             'stats' => [
                 'users' => $this->userRepository->countAll(),
                 'leagues' => $this->leagueRepository->countAll(),
@@ -57,7 +62,10 @@ class AdminController
                 'players' => $this->playerRepository->countAll(),
                 'matches' => $this->matchRepository->countAll(),
                 'disputed_matches' => $this->matchRepository->countDisputed(),
+                'active_subscriptions' => $this->subscriptionRepository->countActiveSubscriptions(),
+                'total_revenue' => $this->subscriptionRepository->getTotalRevenue(),
                 'php_version' => PHP_VERSION,
+                'password_algo' => PasswordService::getAlgorithmLabel(),
                 'db_version' => $dbVersion,
             ],
         ];
@@ -70,7 +78,7 @@ class AdminController
         }
 
         $currentUser = $this->authService->getCurrentUser();
-        if ($currentUser === null || $currentUser->role !== 'admin') {
+        if ($currentUser === null || !$currentUser->isAdmin()) {
             $_SESSION['flash_error'] = 'Brak uprawnień. Dostęp wyłącznie dla Administratora Systemu.';
             header('Location: index.php?page=admin');
             exit;
@@ -79,13 +87,14 @@ class AdminController
         $action = $_POST['admin_action'] ?? '';
 
         if ($action === 'create_user') {
-            $fullName = trim((string) ($_POST['full_name'] ?? ''));
+            $firstName = trim((string) ($_POST['first_name'] ?? ''));
+            $lastName = trim((string) ($_POST['last_name'] ?? ''));
             $email = trim((string) ($_POST['email'] ?? ''));
             $password = (string) ($_POST['password'] ?? '');
-            $role = (string) ($_POST['role'] ?? 'organizer');
+            $role = (string) ($_POST['role'] ?? 'user');
 
-            if ($fullName === '' || $email === '' || strlen($password) < 6) {
-                $_SESSION['flash_error'] = 'Podaj imię i nazwisko, e-mail oraz hasło (min. 6 znaków).';
+            if ($firstName === '' || $lastName === '' || $email === '') {
+                $_SESSION['flash_error'] = 'Podaj imię, nazwisko oraz adres e-mail.';
                 header('Location: index.php?page=admin');
                 exit;
             }
@@ -96,8 +105,15 @@ class AdminController
                 exit;
             }
 
-            if (!in_array($role, ['admin', 'organizer', 'coach', 'referee'], true)) {
-                $role = 'organizer';
+            $strengthError = PasswordService::validateStrength($password);
+            if ($strengthError !== null) {
+                $_SESSION['flash_error'] = $strengthError;
+                header('Location: index.php?page=admin');
+                exit;
+            }
+
+            if (!in_array($role, ['admin', 'user'], true)) {
+                $role = 'user';
             }
 
             if ($this->userRepository->findByEmail($email) !== null) {
@@ -106,20 +122,20 @@ class AdminController
                 exit;
             }
 
-            $hash = password_hash($password, PASSWORD_BCRYPT);
-            $this->userRepository->create($email, $hash, $fullName, $role);
-            $_SESSION['flash_success'] = 'Utworzono konto użytkownika ' . $fullName . '.';
+            $hash = PasswordService::hash($password);
+            $this->userRepository->create($email, $hash, $firstName, $lastName, $role);
+            $_SESSION['flash_success'] = 'Utworzono konto użytkownika ' . $firstName . ' ' . $lastName . '.';
             header('Location: index.php?page=admin');
             exit;
         }
 
         if ($action === 'update_user') {
             $userId = (int) ($_POST['user_id'] ?? 0);
-            $role = (string) ($_POST['role'] ?? 'coach');
+            $role = (string) ($_POST['role'] ?? 'user');
             $isActive = isset($_POST['is_active']) && $_POST['is_active'] === '1';
 
-            if (!in_array($role, ['admin', 'organizer', 'coach', 'referee'], true)) {
-                $role = 'coach';
+            if (!in_array($role, ['admin', 'user'], true)) {
+                $role = 'user';
             }
 
             if ($userId === $currentUser->id && ($role !== 'admin' || !$isActive)) {
@@ -129,7 +145,26 @@ class AdminController
             }
 
             $this->userRepository->updateRoleAndStatus($userId, $role, $isActive);
-            $_SESSION['flash_success'] = 'Zaktualizowano rolę oraz status konta użytkownika.';
+            $_SESSION['flash_success'] = 'Zaktualizowano uprawnienia oraz status konta użytkownika.';
+            header('Location: index.php?page=admin');
+            exit;
+        }
+
+        if ($action === 'grant_subscription') {
+            $userId = (int) ($_POST['user_id'] ?? 0);
+            $planId = (int) ($_POST['plan_id'] ?? 0);
+
+            $user = $userId > 0 ? $this->userRepository->findById($userId) : null;
+            $plan = $planId > 0 ? $this->subscriptionRepository->findPlanById($planId) : null;
+
+            if ($user === null || $plan === null) {
+                $_SESSION['flash_error'] = 'Nieprawidłowy użytkownik lub pakiet abonamentowy.';
+                header('Location: index.php?page=admin');
+                exit;
+            }
+
+            $this->subscriptionRepository->createSubscription($user->id, $plan, 'admin_grant');
+            $_SESSION['flash_success'] = 'Przyznano pakiet "' . $plan->name . '" użytkownikowi ' . $user->getFullName() . '.';
             header('Location: index.php?page=admin');
             exit;
         }

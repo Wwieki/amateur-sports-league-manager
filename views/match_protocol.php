@@ -6,47 +6,32 @@
 /** @var array $matchPlayers */
 /** @var MatchEvent[] $matchEvents */
 /** @var User|null $currentUser */
-
-$isOrganizerOrAdmin = $currentUser !== null && in_array($currentUser->role, ['admin', 'organizer'], true);
-$isRefereeForMatch = $currentUser !== null
-    && $currentUser->role === 'referee'
-    && $activeMatch !== null
-    && ($activeMatch->refereeId === null || $activeMatch->refereeId === $currentUser->id);
-$canEditProtocol = $isOrganizerOrAdmin || $isRefereeForMatch;
-
-$isCoachForMatch = $currentUser !== null
-    && $activeMatch !== null
-    && ($activeMatch->homeCoachId === $currentUser->id || $activeMatch->awayCoachId === $currentUser->id);
+/** @var bool $isLeagueOrganizer */
+/** @var bool $isLeagueReferee */
+/** @var bool $canEditProtocol */
+/** @var bool $isCoachForMatch */
 ?>
 
 <section class="page-header">
     <div>
         <h1>Protokół Meczowy</h1>
-        <p class="subtitle">Wprowadzanie wyników i zdarzeń przez Sędziego oraz weryfikacja protokołu przez Trenerów.</p>
+        <p class="subtitle">Wyniki spotkań, zdarzenia meczowe oraz weryfikacja protokołów.</p>
     </div>
 
-    <?php if (count($leagues) > 0): ?>
-        <form method="get" action="index.php" class="league-selector">
-            <input type="hidden" name="page" value="protocol">
-            <label for="league_id">Liga:</label>
-            <select name="league_id" id="league_id" onchange="this.form.submit()">
-                <?php foreach ($leagues as $league): ?>
-                    <option value="<?= $league->id ?>" <?= $activeLeague && $activeLeague->id === $league->id ? 'selected' : '' ?>>
-                        <?= e($league->name) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </form>
-    <?php endif; ?>
+    <?php
+    $searchTargetPage = 'protocol';
+    $leaguePickerLabel = 'Liga';
+    require __DIR__ . '/partials/league_search.php';
+    ?>
 </section>
 
 <?php if ($currentUser === null): ?>
     <div class="alert alert-info">
-        Zaloguj się jako Sędzia, Trener Drużyny lub Organizator, aby korzystać z protokołu meczowego. <a href="index.php?page=login">Przejdź do logowania</a>.
+        Zaloguj się, aby korzystać z protokołu meczowego. <a href="index.php?page=login">Przejdź do logowania</a>.
     </div>
 <?php elseif ($activeLeague === null || count($matches) === 0): ?>
     <div class="card">
-        <p class="muted">Brak spotkań przypisanych do podglądu w wybranej lidze.</p>
+        <p class="muted">Nie jesteś przypisany do żadnego spotkania ani ligi w protokole meczowym.</p>
     </div>
 <?php else: ?>
     <div class="card">
@@ -54,7 +39,7 @@ $isCoachForMatch = $currentUser !== null
             <input type="hidden" name="page" value="protocol">
             <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
             <label for="match_id"><strong>Wybierz spotkanie:</strong></label>
-            <select name="match_id" id="match_id" data-auto-submit="true">
+            <select name="match_id" id="match_id" data-auto-submit="true" data-picker-title="Wybierz spotkanie">
                 <?php foreach ($matches as $m): ?>
                     <option value="<?= $m->id ?>" <?= $activeMatch && $activeMatch->id === $m->id ? 'selected' : '' ?>>
                         Kolejka <?= $m->roundNumber ?>: <?= e($m->homeTeamName) ?> vs <?= e($m->awayTeamName) ?>
@@ -76,7 +61,7 @@ $isCoachForMatch = $currentUser !== null
             <div><strong>Sędzia:</strong> <?= e($activeMatch->refereeName ?? 'Nieprzypisany') ?></div>
             <div><strong>Status protokołu:</strong> <span class="status-pill protocol-<?= e($activeMatch->protocolStatus) ?>"><?= e($activeMatch->getProtocolStatusLabel()) ?></span></div>
             <div>
-                <strong>Weryfikacja trenerów:</strong>
+                <strong>Potwierdzenie drużyn:</strong>
                 Gospodarz: <?= $activeMatch->verifiedByHome ? 'TAK' : 'NIE' ?> |
                 Gość: <?= $activeMatch->verifiedByAway ? 'TAK' : 'NIE' ?>
             </div>
@@ -119,7 +104,7 @@ $isCoachForMatch = $currentUser !== null
 
                 <?php if ($isCoachForMatch && $activeMatch->status === 'finished'): ?>
                     <div class="coach-verify-box">
-                        <h3>Weryfikacja Protokołu przez Trenera</h3>
+                        <h3>Weryfikacja protokołu</h3>
                         <form method="post" action="index.php?page=protocol" style="margin-bottom: 12px;">
                             <?= CsrfService::inputField() ?>
                             <input type="hidden" name="protocol_action" value="verify_protocol">
@@ -137,12 +122,12 @@ $isCoachForMatch = $currentUser !== null
                                 <label for="dispute_note">Zgłoś błąd w protokole (spór)</label>
                                 <textarea id="dispute_note" name="dispute_note" rows="2" placeholder="Opisz co wymaga korekty..." required></textarea>
                             </div>
-                            <button type="submit" class="btn btn-danger btn-sm">Zgłoś spór do Organizatora</button>
+                            <button type="submit" class="btn btn-danger btn-sm">Zgłoś zastrzeżenie</button>
                         </form>
                     </div>
                 <?php endif; ?>
 
-                <?php if ($isOrganizerOrAdmin && $activeMatch->protocolStatus === 'disputed'): ?>
+                <?php if ($isLeagueOrganizer && $activeMatch->protocolStatus === 'disputed'): ?>
                     <div class="coach-verify-box">
                         <form method="post" action="index.php?page=protocol">
                             <?= CsrfService::inputField() ?>
@@ -173,7 +158,7 @@ $isCoachForMatch = $currentUser !== null
 
                             <div class="form-group">
                                 <label for="player_id">Zawodnik</label>
-                                <select id="player_id" name="player_id" required>
+                                <select id="player_id" name="player_id" data-picker-title="Wybierz zawodnika" required>
                                     <?php if (count($homePlayers) > 0): ?>
                                         <optgroup label="<?= e($activeMatch->homeTeamName) ?>">
                                             <?php foreach ($homePlayers as $p): ?>
@@ -198,7 +183,7 @@ $isCoachForMatch = $currentUser !== null
                             <div class="form-row">
                                 <div class="form-group">
                                     <label for="event_type">Typ zdarzenia</label>
-                                    <select id="event_type" name="event_type">
+                                    <select id="event_type" name="event_type" data-picker-title="Typ zdarzenia">
                                         <option value="goal">Bramka</option>
                                         <option value="assist">Asysta</option>
                                         <option value="yellow_card">Żółta kartka</option>

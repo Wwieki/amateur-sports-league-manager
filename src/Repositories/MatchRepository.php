@@ -104,6 +104,39 @@ class MatchRepository
         return array_map(fn(array $row) => new MatchGame($row), $rows);
     }
 
+    /**
+     * @param int[] $leagueIds
+     * @return MatchGame[]
+     */
+    public function findDisputedByLeagueIds(array $leagueIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $leagueIds), static fn(int $id): bool => $id > 0)));
+        if (count($ids) === 0) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $sql = 'SELECT m.*,
+                       ht.name AS home_team_name,
+                       at.name AS away_team_name,
+                       ht.coach_id AS home_coach_id,
+                       at.coach_id AS away_coach_id,
+                       r.full_name AS referee_name
+                FROM matches m
+                INNER JOIN teams ht ON m.home_team_id = ht.id
+                INNER JOIN teams at ON m.away_team_id = at.id
+                LEFT JOIN users r ON m.referee_id = r.id
+                WHERE m.protocol_status = \'disputed\'
+                  AND m.league_id IN (' . $placeholders . ')
+                ORDER BY m.round_number ASC, m.id ASC';
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($ids);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new MatchGame($row), $rows);
+    }
+
     public function findById(int $id): ?MatchGame
     {
         $stmt = $this->db->prepare(
@@ -330,6 +363,7 @@ class MatchRepository
                 INNER JOIN players p ON me.player_id = p.id
                 INNER JOIN teams t ON p.team_id = t.id
                 WHERE m.league_id = :league_id
+                  AND m.status = \'finished\'
                 GROUP BY p.id, p.first_name, p.last_name, t.id, t.name
                 HAVING goals > 0 OR assists > 0 OR yellow_cards > 0 OR red_cards > 0
                 ORDER BY ' . $orderClause . '

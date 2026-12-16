@@ -1,6 +1,9 @@
 USE amateur_league_db;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DELETE FROM league_referees;
+DELETE FROM user_subscriptions;
+DELETE FROM subscription_plans;
 DELETE FROM match_events;
 DELETE FROM matches;
 DELETE FROM players;
@@ -10,15 +13,24 @@ DELETE FROM users;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- Default password for all demo accounts: password
-INSERT INTO users (id, email, password_hash, full_name, role, is_active) VALUES
-(1, 'admin@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Robert Kwiatkowski', 'admin', 1),
-(2, 'organizator@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Marek Nowak', 'organizer', 1),
-(3, 'trener@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Paweł Zieliński', 'coach', 1),
-(4, 'sedzia@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Piotr Wiśniewski', 'referee', 1),
-(5, 'trener2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Michał Kamiński', 'coach', 1),
-(6, 'sedzia2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Krzysztof Majewski', 'referee', 1),
-(7, 'organizator2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Grzegorz Kaczmarczyk', 'organizer', 1),
-(8, 'trener3@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Artur Woźniak', 'coach', 1);
+INSERT INTO users (id, email, password_hash, first_name, last_name, full_name, role, is_active) VALUES
+(1, 'admin@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Robert', 'Kwiatkowski', 'Robert Kwiatkowski', 'admin', 1),
+(2, 'organizator@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Marek', 'Nowak', 'Marek Nowak', 'user', 1),
+(3, 'trener@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Paweł', 'Zieliński', 'Paweł Zieliński', 'user', 1),
+(4, 'sedzia@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Piotr', 'Wiśniewski', 'Piotr Wiśniewski', 'user', 1),
+(5, 'trener2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Michał', 'Kamiński', 'Michał Kamiński', 'user', 1),
+(6, 'sedzia2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Krzysztof', 'Majewski', 'Krzysztof Majewski', 'user', 1),
+(7, 'organizator2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Grzegorz', 'Kaczmarczyk', 'Grzegorz Kaczmarczyk', 'user', 1),
+(8, 'trener3@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Artur', 'Woźniak', 'Artur Woźniak', 'user', 1);
+
+INSERT INTO subscription_plans (id, code, name, description, price_pln, duration_days, max_leagues, max_teams_per_league, max_referees_per_league, features_json, is_popular) VALUES
+(1, 'start', 'Pakiet Start', 'Idealny na początek dla lokalnych rozgrywek osiedlowych lub szkolnych.', 49.00, 180, 1, 12, 3, '["1 aktywna liga w systemie","Do 12 drużyn w lidze","Do 3 sędziów przypisanych do ligi","Automatyczny generator terminarza","Publiczna tabela i statystyki zawodników"]', 0),
+(2, 'pro', 'Organizator Pro', 'Pełne możliwości dla regularnych lig amatorskich i animatorów sportu.', 119.00, 365, 5, 32, 15, '["Do 5 lig jednocześnie","Do 32 drużyn w każdej lidze","Do 15 sędziów w lidze","Pełna obsługa protokołów i sporów","Priorytetowe wsparcie techniczne"]', 1),
+(3, 'club', 'Klub / Związek', 'Rozwiązanie bez limitów dla dużych związków sportowych i rozgrywek wielosezonowych.', 249.00, 365, 999, 999, 999, '["Nielimitowana liczba lig","Nielimitowana liczba drużyn","Nielimitowana liczba sędziów","Pełna obsługa wielosezonowa","Dostęp do wszystkich funkcji administracyjnych"]', 0);
+
+INSERT INTO user_subscriptions (id, user_id, plan_id, plan_code, plan_name, price_paid, max_leagues, max_teams_per_league, max_referees_per_league, payment_method, starts_at, expires_at, status) VALUES
+(1, 2, 2, 'pro', 'Organizator Pro', 119.00, 5, 32, 15, 'card', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 'active'),
+(2, 7, 1, 'start', 'Pakiet Start', 49.00, 1, 12, 3, 'blik', '2026-06-01 00:00:00', '2027-12-31 23:59:59', 'active');
 
 INSERT INTO leagues (id, organizer_id, name, discipline, season, points_win, points_draw, points_loss, rules, status) VALUES
 (1, 2, 'Amatorska Liga Piłkarska Nowogród', 'Piłka nożna', 'Jesień 2026', 3, 1, 0, 'Czas gry: 2 x 45 minut. Minimalna kadra zespołu: 11 zawodników podstawowych oraz zawodnicy rezerwowi. System rozgrywek: każdy z każdym. O kolejności w tabeli decydują kolejno: punkty, mecze bezpośrednie, bilans bramek oraz bramki zdobyte.', 'active'),
@@ -238,8 +250,8 @@ INSERT INTO matches (id, league_id, round_number, home_team_id, away_team_id, re
 
 (16, 3, 1, 12, 13, 6, '2026-07-04 16:00:00', 'Hala Sportowa, Staroleśna', 2, 0, 'finished', 'verified', NULL, 1, 1),
 (17, 3, 1, 14, 15, 6, '2026-07-04 17:30:00', 'Hala Sportowa, Staroleśna', 2, 1, 'finished', 'verified', NULL, 1, 1),
-(18, 3, 2, 12, 14, 4, '2026-07-11 16:00:00', 'Hala Sportowa, Staroleśna', 2, 1, 'finished', 'verified', NULL, 1, 1),
-(19, 3, 2, 15, 13, 4, '2026-07-11 17:30:00', 'Hala Sportowa, Staroleśna', 0, 2, 'finished', 'verified', NULL, 1, 1),
+(18, 3, 2, 12, 14, 6, '2026-07-11 16:00:00', 'Hala Sportowa, Staroleśna', 2, 1, 'finished', 'verified', NULL, 1, 1),
+(19, 3, 2, 15, 13, 6, '2026-07-11 17:30:00', 'Hala Sportowa, Staroleśna', 0, 2, 'finished', 'verified', NULL, 1, 1),
 (20, 3, 3, 12, 15, 6, '2026-07-18 16:00:00', 'Hala Sportowa, Staroleśna', 2, 0, 'finished', 'verified', NULL, 1, 1),
 (21, 3, 3, 13, 14, 6, '2026-07-18 17:30:00', 'Hala Sportowa, Staroleśna', 2, 1, 'finished', 'verified', NULL, 1, 1);
 
@@ -290,4 +302,39 @@ INSERT INTO match_events (match_id, player_id, event_type, minute) VALUES
 
 (9, 24, 'goal', 25),
 (9, 21, 'goal', 46),
-(9, 78, 'yellow_card', 53);
+(9, 78, 'yellow_card', 53),
+
+(16, 116, 'goal', 12),
+(16, 115, 'assist', 12),
+(16, 117, 'goal', 28),
+(16, 115, 'assist', 28),
+(16, 125, 'yellow_card', 34),
+(17, 133, 'goal', 15),
+(17, 132, 'assist', 15),
+(17, 134, 'goal', 39),
+(17, 141, 'goal', 26),
+(17, 140, 'assist', 26),
+(18, 116, 'goal', 14),
+(18, 115, 'assist', 14),
+(18, 118, 'goal', 41),
+(18, 133, 'goal', 29),
+(18, 132, 'assist', 29),
+(19, 125, 'goal', 18),
+(19, 124, 'assist', 18),
+(19, 123, 'goal', 36),
+(19, 124, 'assist', 36),
+(19, 142, 'yellow_card', 40),
+(20, 116, 'goal', 11),
+(20, 115, 'assist', 11),
+(20, 119, 'goal', 32),
+(20, 117, 'assist', 32),
+(21, 125, 'goal', 19),
+(21, 124, 'assist', 19),
+(21, 126, 'goal', 43),
+(21, 133, 'goal', 27),
+(21, 135, 'yellow_card', 45);
+
+INSERT INTO league_referees (league_id, user_id, assigned_by) VALUES
+(1, 4, 2),
+(1, 6, 2),
+(3, 6, 7);

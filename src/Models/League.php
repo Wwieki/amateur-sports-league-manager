@@ -4,6 +4,20 @@ declare(strict_types=1);
 
 class League
 {
+    public const DISCIPLINES = [
+        'Piłka nożna',
+        'Futsal / Piłka halowa',
+        'Koszykówka',
+        'Siatkówka',
+        'Piłka ręczna',
+        'Tenis stołowy',
+        'Tenis ziemny',
+        'Badminton',
+        'Unihokej',
+        'Hokej na lodzie',
+        'Rugby',
+    ];
+
     public int $id;
     public int $organizerId;
     public string $name;
@@ -14,6 +28,7 @@ class League
     public int $pointsLoss;
     public ?string $rules;
     public string $status;
+    public ?string $iconPath;
     public string $createdAt;
 
     public function __construct(array $data = [])
@@ -28,6 +43,8 @@ class League
         $this->pointsLoss = (int) ($data['points_loss'] ?? 0);
         $this->rules = isset($data['rules']) ? (string) $data['rules'] : null;
         $this->status = (string) ($data['status'] ?? 'registration');
+        $rawIcon = isset($data['icon_path']) ? trim((string) $data['icon_path']) : '';
+        $this->iconPath = $rawIcon !== '' ? $rawIcon : null;
         $this->createdAt = (string) ($data['created_at'] ?? '');
     }
 

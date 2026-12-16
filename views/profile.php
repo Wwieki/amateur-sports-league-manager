@@ -1,11 +1,15 @@
 <?php
 /** @var User|null $currentUser */
+/** @var UserSubscription|null $activeSubscription */
+/** @var League[] $ownedLeagues */
+/** @var League[] $refereeLeagues */
+/** @var Team[] $coachedTeams */
 ?>
 
 <section class="page-header">
     <div>
         <h1>Mój Profil</h1>
-        <p class="subtitle">Zarządzanie danymi konta oraz zmiana hasła.</p>
+        <p class="subtitle">Zarządzanie danymi konta, zmiana hasła oraz przegląd aktywnego abonamentu i przypisań.</p>
     </div>
 </section>
 
@@ -17,16 +21,19 @@
     <div class="grid-two-col">
         <div class="card">
             <h2>Dane Użytkownika</h2>
-            <p class="muted" style="margin-bottom: 14px;">
-                Rola w systemie: <strong><?= e($currentUser->getRoleLabel()) ?></strong>
-            </p>
             <form method="post" action="index.php?page=profile" class="form-stack">
                 <?= CsrfService::inputField() ?>
                 <input type="hidden" name="profile_action" value="update_profile">
 
-                <div class="form-group">
-                    <label for="full_name">Imię i nazwisko</label>
-                    <input type="text" id="full_name" name="full_name" value="<?= e($currentUser->fullName) ?>" required>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="first_name">Imię</label>
+                        <input type="text" id="first_name" name="first_name" value="<?= e($currentUser->firstName) ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="last_name">Nazwisko</label>
+                        <input type="text" id="last_name" name="last_name" value="<?= e($currentUser->lastName) ?>" required>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -50,17 +57,74 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="new_password">Nowe hasło (min. 6 znaków)</label>
-                    <input type="password" id="new_password" name="new_password" minlength="6" required>
+                    <label for="new_password">Nowe hasło (min. 8 znaków, litera i cyfra)</label>
+                    <input type="password" id="new_password" name="new_password" minlength="8" data-password-strength="profile_strength" required>
+                    <div class="password-strength" id="profile_strength">
+                        <div class="password-strength-bar"><span></span></div>
+                    </div>
                 </div>
 
                 <div class="form-group">
                     <label for="confirm_password">Powtórz nowe hasło</label>
-                    <input type="password" id="confirm_password" name="confirm_password" minlength="6" required>
+                    <input type="password" id="confirm_password" name="confirm_password" minlength="8" required>
                 </div>
 
                 <button type="submit" class="btn btn-primary">Zmień hasło</button>
             </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Abonament i Przypisania w Ligach</h2>
+        <div class="grid-two-col">
+            <div>
+                <h3>Aktywny abonament</h3>
+                <?php if (!empty($activeSubscription)): ?>
+                    <p>
+                        <strong><?= e($activeSubscription->planName) ?></strong><br>
+                        <span class="muted">
+                            Limit lig: <?= count($ownedLeagues ?? []) ?> / <?= e(UserSubscription::formatLimit($activeSubscription->maxLeagues)) ?>
+                            &bull; Ważny do: <?= e(date('d.m.Y', strtotime($activeSubscription->expiresAt))) ?>
+                        </span>
+                    </p>
+                    <div style="margin-top: 10px;">
+                        <a href="index.php?page=organizer" class="btn btn-outline btn-sm">Zarządzaj ligami</a>
+                        <a href="index.php?page=pricing" class="btn btn-outline btn-sm">Zmień pakiet</a>
+                    </div>
+                <?php else: ?>
+                    <p class="muted" style="margin-bottom: 10px;">Nie posiadasz aktywnego abonamentu na organizację własnej ligi.</p>
+                    <a href="index.php?page=pricing" class="btn btn-primary btn-sm">Wykup abonament w Cenniku</a>
+                <?php endif; ?>
+            </div>
+
+            <div>
+                <h3>Ligi, w których jesteś sędzią</h3>
+                <?php if (empty($refereeLeagues)): ?>
+                    <p class="muted">Nie jesteś przypisany jako sędzia w żadnej lidze.</p>
+                <?php else: ?>
+                    <ul class="event-items">
+                        <?php foreach ($refereeLeagues as $rl): ?>
+                            <li>
+                                <a href="index.php?page=protocol&league_id=<?= $rl->id ?>"><strong><?= e($rl->name) ?></strong></a>
+                                <span class="muted">(<?= e($rl->season) ?>)</span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+
+                <h3 style="margin-top: 16px;">Twoje drużyny</h3>
+                <?php if (empty($coachedTeams)): ?>
+                    <p class="muted">Nie prowadzisz jeszcze żadnej drużyny.</p>
+                <?php else: ?>
+                    <ul class="event-items">
+                        <?php foreach ($coachedTeams as $ct): ?>
+                            <li>
+                                <a href="index.php?page=teams&league_id=<?= $ct->leagueId ?>"><strong><?= e($ct->name) ?></strong></a>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 <?php endif; ?>
