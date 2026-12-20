@@ -47,6 +47,10 @@ Plik `database/seed.sql` ładuje 3 przykładowe ligi (piłka nożna, koszykówka
 | `trener@liga.local` | Trener drużyn |
 | `trener2@liga.local` | Trener drużyn |
 | `trener3@liga.local` | Trener drużyn |
+| `trener4@liga.local` | Trener drużyn |
+| `trener5@liga.local` | Trener drużyn |
+| `trener6@liga.local` | Trener drużyn |
+| `trener7@liga.local` | Trener drużyn |
 | `sedzia@liga.local` | Sędzia przypisany do ligi |
 | `sedzia2@liga.local` | Sędzia przypisany do lig |
 
