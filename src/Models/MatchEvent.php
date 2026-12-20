@@ -12,6 +12,7 @@ class MatchEvent
 
     public ?string $playerName = null;
     public ?string $teamName = null;
+    public ?int $teamId = null;
 
     public function __construct(array $data = [])
     {
@@ -22,6 +23,7 @@ class MatchEvent
         $this->minute = isset($data['minute']) ? (int) $data['minute'] : null;
         $this->playerName = isset($data['player_name']) ? (string) $data['player_name'] : null;
         $this->teamName = isset($data['team_name']) ? (string) $data['team_name'] : null;
+        $this->teamId = isset($data['team_id']) ? (int) $data['team_id'] : null;
     }
 
     public function getEventLabel(): string

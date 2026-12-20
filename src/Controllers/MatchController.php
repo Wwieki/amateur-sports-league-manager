@@ -27,7 +27,7 @@ class MatchController
     /**
      * @return array<string, mixed>
      */
-    public function getProtocolPageData(?int $selectedLeagueId, ?int $selectedMatchId): array
+    public function getProtocolPageData(?int $selectedLeagueId, ?int $selectedMatchId, ?int $editEventId = null): array
     {
         $currentUser = $this->authService->getCurrentUser();
         if ($currentUser === null) {
@@ -38,10 +38,20 @@ class MatchController
                 'activeMatch' => null,
                 'matchPlayers' => [],
                 'matchEvents' => [],
+                'editEvent' => null,
+                'goalCounts' => ['home' => 0, 'away' => 0],
                 'isLeagueOrganizer' => false,
                 'isLeagueReferee' => false,
                 'canEditProtocol' => false,
                 'isCoachForMatch' => false,
+                'refereeSections' => null,
+                'coachSections' => null,
+                'coachMatchState' => [
+                    'isHomeCoach' => false,
+                    'isAwayCoach' => false,
+                    'hasCurrentCoachVerified' => false,
+                    'hasOtherCoachVerified' => false,
+                ],
             ];
         }
 
@@ -66,10 +76,20 @@ class MatchController
         $activeMatch = null;
         $matchPlayers = [];
         $matchEvents = [];
+        $editEvent = null;
+        $goalCounts = ['home' => 0, 'away' => 0];
         $isLeagueOrganizer = false;
         $isLeagueReferee = false;
         $canEditProtocol = false;
         $isCoachForMatch = false;
+        $refereeSections = null;
+        $coachSections = null;
+        $coachMatchState = [
+            'isHomeCoach' => false,
+            'isAwayCoach' => false,
+            'hasCurrentCoachVerified' => false,
+            'hasOtherCoachVerified' => false,
+        ];
 
         if ($activeLeague !== null) {
             $isLeagueOrganizer = $currentUser->isAdmin() || $activeLeague->organizerId === $currentUser->id;
@@ -95,12 +115,80 @@ class MatchController
                 }
             }
 
+            if ($isLeagueOrganizer || $isLeagueReferee) {
+                $refereeSections = [
+                    'pending_fill' => [],
+                    'waiting_coaches' => [],
+                    'disputed' => [],
+                    'verified' => [],
+                ];
+                foreach ($matches as $m) {
+                    $isRefForThis = $isLeagueOrganizer || $m->refereeId === null || $m->refereeId === $currentUser->id;
+                    if (!$isRefForThis) {
+                        continue;
+                    }
+                    if ($m->protocolStatus === 'disputed') {
+                        $refereeSections['disputed'][] = $m;
+                    } elseif ($m->status === 'finished' && $m->protocolStatus === 'verified') {
+                        $refereeSections['verified'][] = $m;
+                    } elseif ($m->status === 'finished' && $m->protocolStatus === 'submitted') {
+                        $refereeSections['waiting_coaches'][] = $m;
+                    } else {
+                        $refereeSections['pending_fill'][] = $m;
+                    }
+                }
+            }
+
+            $coachedList = [];
+            foreach ($matches as $m) {
+                if ($m->homeCoachId === $currentUser->id || $m->awayCoachId === $currentUser->id) {
+                    $coachedList[] = $m;
+                }
+            }
+            if (count($coachedList) > 0) {
+                $coachSections = [
+                    'referee_filling' => [],
+                    'to_approve' => [],
+                    'waiting_other_coach' => [],
+                    'disputed' => [],
+                    'verified' => [],
+                ];
+                foreach ($coachedList as $m) {
+                    $isHome = $m->homeCoachId === $currentUser->id;
+                    $isAway = $m->awayCoachId === $currentUser->id;
+                    $currentVerified = ($isHome && $m->verifiedByHome) || ($isAway && $m->verifiedByAway);
+                    $otherVerified = ($isHome && $m->verifiedByAway) || ($isAway && $m->verifiedByHome);
+
+                    if ($m->protocolStatus === 'disputed') {
+                        $coachSections['disputed'][] = $m;
+                    } elseif ($m->status === 'finished' && $m->protocolStatus === 'verified') {
+                        $coachSections['verified'][] = $m;
+                    } elseif ($m->status === 'finished' && $m->protocolStatus === 'submitted') {
+                        if ($currentVerified && !$otherVerified) {
+                            $coachSections['waiting_other_coach'][] = $m;
+                        } elseif ($currentVerified && $otherVerified) {
+                            $coachSections['verified'][] = $m;
+                        } else {
+                            $coachSections['to_approve'][] = $m;
+                        }
+                    } else {
+                        $coachSections['referee_filling'][] = $m;
+                    }
+                }
+            }
+
             if ($selectedMatchId !== null) {
                 foreach ($matches as $m) {
                     if ($m->id === $selectedMatchId) {
                         $activeMatch = $m;
                         break;
                     }
+                }
+            }
+
+            if ($activeMatch === null && !$isLeagueOrganizer && !$isLeagueReferee && $coachSections !== null) {
+                if (count($coachSections['to_approve']) > 0) {
+                    $activeMatch = $coachSections['to_approve'][0];
                 }
             }
 
@@ -122,12 +210,39 @@ class MatchController
                     'away' => $this->playerRepository->findByTeamId($activeMatch->awayTeamId),
                 ];
                 $matchEvents = $this->matchRepository->getEventsByMatchId($activeMatch->id);
+                $goalCounts = $this->matchRepository->getGoalCountsByMatchId(
+                    $activeMatch->id,
+                    $activeMatch->homeTeamId,
+                    $activeMatch->awayTeamId
+                );
 
                 $isRefereeForMatch = $isLeagueReferee
                     && ($activeMatch->refereeId === null || $activeMatch->refereeId === $currentUser->id);
                 $canEditProtocol = $isLeagueOrganizer || $isRefereeForMatch;
-                $isCoachForMatch = $activeMatch->homeCoachId === $currentUser->id
-                    || $activeMatch->awayCoachId === $currentUser->id;
+                $isHomeCoach = $activeMatch->homeCoachId === $currentUser->id;
+                $isAwayCoach = $activeMatch->awayCoachId === $currentUser->id;
+                $isCoachForMatch = $isHomeCoach || $isAwayCoach;
+
+                $hasCurrentCoachVerified = ($isHomeCoach && $activeMatch->verifiedByHome)
+                    || ($isAwayCoach && $activeMatch->verifiedByAway);
+                $hasOtherCoachVerified = ($isHomeCoach && $activeMatch->verifiedByAway)
+                    || ($isAwayCoach && $activeMatch->verifiedByHome);
+
+                $coachMatchState = [
+                    'isHomeCoach' => $isHomeCoach,
+                    'isAwayCoach' => $isAwayCoach,
+                    'hasCurrentCoachVerified' => $hasCurrentCoachVerified,
+                    'hasOtherCoachVerified' => $hasOtherCoachVerified,
+                ];
+
+                if ($canEditProtocol && $editEventId !== null && $editEventId > 0) {
+                    foreach ($matchEvents as $ev) {
+                        if ($ev->id === $editEventId) {
+                            $editEvent = $ev;
+                            break;
+                        }
+                    }
+                }
             }
         }
 
@@ -138,11 +253,77 @@ class MatchController
             'activeMatch' => $activeMatch,
             'matchPlayers' => $matchPlayers,
             'matchEvents' => $matchEvents,
+            'editEvent' => $editEvent,
+            'goalCounts' => $goalCounts,
             'isLeagueOrganizer' => $isLeagueOrganizer,
             'isLeagueReferee' => $isLeagueReferee,
             'canEditProtocol' => $canEditProtocol,
             'isCoachForMatch' => $isCoachForMatch,
+            'refereeSections' => $refereeSections,
+            'coachSections' => $coachSections,
+            'coachMatchState' => $coachMatchState,
         ];
+    }
+
+    public function validateScoreAgainstGoals(MatchGame $match, int $homeScore, int $awayScore): ?string
+    {
+        if ($homeScore < 0 || $awayScore < 0) {
+            return 'Wynik meczu nie może być ujemny.';
+        }
+
+        $goalCounts = $this->matchRepository->getGoalCountsByMatchId(
+            $match->id,
+            $match->homeTeamId,
+            $match->awayTeamId
+        );
+        $homeGoals = $goalCounts['home'];
+        $awayGoals = $goalCounts['away'];
+
+        $mismatches = [];
+        $homeName = $match->homeTeamName ?? 'Gospodarz';
+        $awayName = $match->awayTeamName ?? 'Gość';
+
+        if ($homeScore !== $homeGoals) {
+            $mismatches[] = $homeName . ' (wpisany wynik: ' . $homeScore . ', bramki w protokole: ' . $homeGoals . ')';
+        }
+        if ($awayScore !== $awayGoals) {
+            $mismatches[] = $awayName . ' (wpisany wynik: ' . $awayScore . ', bramki w protokole: ' . $awayGoals . ')';
+        }
+
+        if (count($mismatches) > 0) {
+            return 'Nie można zaakceptować wyniku – liczba bramek nie zgadza się ze zdarzeniami „Bramka” w protokole dla: '
+                . implode('; ', $mismatches)
+                . '. Dodaj lub usuń zdarzenia „Bramka” albo popraw wynik.';
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{playerId: int, eventType: string, minute: ?int, error: ?string}
+     */
+    private function validateEventInput(MatchGame $match): array
+    {
+        $playerId = (int) ($_POST['player_id'] ?? 0);
+        $eventType = (string) ($_POST['event_type'] ?? 'goal');
+        $minuteRaw = trim((string) ($_POST['minute'] ?? ''));
+        $minute = $minuteRaw !== '' ? (int) $minuteRaw : null;
+
+        $allowedTypes = ['goal', 'assist', 'yellow_card', 'red_card'];
+        if ($playerId <= 0 || !in_array($eventType, $allowedTypes, true)) {
+            return ['playerId' => 0, 'eventType' => $eventType, 'minute' => $minute, 'error' => 'Wybierz zawodnika i typ zdarzenia.'];
+        }
+
+        $player = $this->playerRepository->findById($playerId);
+        if ($player === null || !in_array($player->teamId, [$match->homeTeamId, $match->awayTeamId], true)) {
+            return ['playerId' => 0, 'eventType' => $eventType, 'minute' => $minute, 'error' => 'Wybrany zawodnik nie należy do drużyn grających w tym meczu.'];
+        }
+
+        if ($minute !== null && ($minute < 1 || $minute > 130)) {
+            return ['playerId' => $playerId, 'eventType' => $eventType, 'minute' => $minute, 'error' => 'Minuta zdarzenia musi być w zakresie od 1 do 130.'];
+        }
+
+        return ['playerId' => $playerId, 'eventType' => $eventType, 'minute' => $minute, 'error' => null];
     }
 
     public function handleProtocolAction(): void
@@ -180,7 +361,7 @@ class MatchController
         $isLeagueReferee = $this->leagueRefereeRepository->isRefereeForLeague($league->id, $currentUser->id);
         $isAssignedReferee = $isLeagueReferee && ($match->refereeId === null || $match->refereeId === $currentUser->id);
 
-        if (in_array($action, ['save_score', 'add_event', 'delete_event', 'resolve_dispute'], true)) {
+        if (in_array($action, ['save_score', 'add_event', 'update_event', 'delete_event', 'resolve_dispute'], true)) {
             if (!$isLeagueOrganizer && !$isAssignedReferee) {
                 $_SESSION['flash_error'] = 'Brak uprawnień do edycji tego protokołu meczowego.';
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
@@ -189,50 +370,89 @@ class MatchController
         }
 
         if ($action === 'save_score') {
-            $homeScore = (int) ($_POST['home_score'] ?? 0);
-            $awayScore = (int) ($_POST['away_score'] ?? 0);
+            $homeRaw = trim((string) ($_POST['home_score'] ?? ''));
+            $awayRaw = trim((string) ($_POST['away_score'] ?? ''));
 
-            if ($homeScore < 0 || $awayScore < 0) {
-                $_SESSION['flash_error'] = 'Wynik meczu nie może być ujemny.';
+            if ($homeRaw === '' || $awayRaw === '' || !preg_match('/^-?\d+$/', $homeRaw) || !preg_match('/^-?\d+$/', $awayRaw)) {
+                $_SESSION['flash_error'] = 'Wynik meczu musi być liczbą całkowitą nieujemną.';
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+                exit;
+            }
+
+            $homeScore = (int) $homeRaw;
+            $awayScore = (int) $awayRaw;
+
+            $validationError = $this->validateScoreAgainstGoals($match, $homeScore, $awayScore);
+            if ($validationError !== null) {
+                $_SESSION['flash_error'] = $validationError;
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
             $refereeToSave = ($isLeagueReferee && !$isLeagueOrganizer) ? $currentUser->id : $match->refereeId;
             $this->matchRepository->updateScore($matchId, $homeScore, $awayScore, $refereeToSave);
-            $_SESSION['flash_success'] = 'Zatwierdzono wynik meczu. Tabela ligowa została zaktualizowana.';
+            $_SESSION['flash_success'] = 'Zatwierdzono wynik i protokół meczu. Tabela ligowa została zaktualizowana, a protokół trafił do sekcji „Oczekujące na zatwierdzenie przez trenerów”.';
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
 
         if ($action === 'add_event') {
-            $playerId = (int) ($_POST['player_id'] ?? 0);
-            $eventType = (string) ($_POST['event_type'] ?? 'goal');
-            $minuteRaw = trim((string) ($_POST['minute'] ?? ''));
-            $minute = $minuteRaw !== '' ? (int) $minuteRaw : null;
-
-            $allowedTypes = ['goal', 'assist', 'yellow_card', 'red_card'];
-            if ($playerId <= 0 || !in_array($eventType, $allowedTypes, true)) {
-                $_SESSION['flash_error'] = 'Wybierz zawodnika i typ zdarzenia.';
+            $parsed = $this->validateEventInput($match);
+            if ($parsed['error'] !== null) {
+                $_SESSION['flash_error'] = $parsed['error'];
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
-            $player = $this->playerRepository->findById($playerId);
-            if ($player === null || !in_array($player->teamId, [$match->homeTeamId, $match->awayTeamId], true)) {
-                $_SESSION['flash_error'] = 'Wybrany zawodnik nie należy do drużyn grających w tym meczu.';
+            $this->matchRepository->addEvent($matchId, $parsed['playerId'], $parsed['eventType'], $parsed['minute']);
+            if ($parsed['eventType'] === 'goal') {
+                $goalCounts = $this->matchRepository->getGoalCountsByMatchId(
+                    $matchId,
+                    $match->homeTeamId,
+                    $match->awayTeamId
+                );
+                $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                $_SESSION['flash_success'] = 'Dodano bramkę do protokołu. Wynik został zaktualizowany na '
+                    . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
+            } else {
+                $_SESSION['flash_success'] = 'Dodano zdarzenie do protokołu meczowego.';
+            }
+            header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+            exit;
+        }
+
+        if ($action === 'update_event') {
+            $eventId = (int) ($_POST['event_id'] ?? 0);
+            $event = $eventId > 0 ? $this->matchRepository->findEventById($eventId) : null;
+            if ($event === null || $event->matchId !== $matchId) {
+                $_SESSION['flash_error'] = 'Wybrane zdarzenie nie istnieje w tym protokole.';
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }
 
-            if ($minute !== null && ($minute < 1 || $minute > 130)) {
-                $_SESSION['flash_error'] = 'Minuta zdarzenia musi być w zakresie od 1 do 130.';
-                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+            $parsed = $this->validateEventInput($match);
+            if ($parsed['error'] !== null) {
+                $_SESSION['flash_error'] = $parsed['error'];
+                header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId . '&edit_event_id=' . $eventId);
                 exit;
             }
 
-            $this->matchRepository->addEvent($matchId, $playerId, $eventType, $minute);
-            $_SESSION['flash_success'] = 'Dodano zdarzenie do protokołu meczowego.';
+            $wasGoal = $event->eventType === 'goal';
+            $isNowGoal = $parsed['eventType'] === 'goal';
+            $this->matchRepository->updateEvent($eventId, $parsed['playerId'], $parsed['eventType'], $parsed['minute']);
+
+            if ($wasGoal || $isNowGoal) {
+                $goalCounts = $this->matchRepository->getGoalCountsByMatchId(
+                    $matchId,
+                    $match->homeTeamId,
+                    $match->awayTeamId
+                );
+                $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                $_SESSION['flash_success'] = 'Zaktualizowano zdarzenie w protokole. Wynik został zaktualizowany na '
+                    . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
+            } else {
+                $_SESSION['flash_success'] = 'Zaktualizowano zdarzenie w protokole meczowym.';
+            }
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
@@ -242,7 +462,18 @@ class MatchController
             $event = $eventId > 0 ? $this->matchRepository->findEventById($eventId) : null;
             if ($event !== null && $event->matchId === $matchId) {
                 $this->matchRepository->deleteEvent($eventId);
-                $_SESSION['flash_success'] = 'Usunięto zdarzenie z protokołu.';
+                if ($event->eventType === 'goal') {
+                    $goalCounts = $this->matchRepository->getGoalCountsByMatchId(
+                        $matchId,
+                        $match->homeTeamId,
+                        $match->awayTeamId
+                    );
+                    $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                    $_SESSION['flash_success'] = 'Usunięto bramkę z protokołu. Wynik został zaktualizowany na '
+                        . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
+                } else {
+                    $_SESSION['flash_success'] = 'Usunięto zdarzenie z protokołu.';
+                }
             }
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
@@ -265,7 +496,7 @@ class MatchController
             $isHomeCoach = $match->homeCoachId === $currentUser->id;
             $isAwayCoach = $match->awayCoachId === $currentUser->id;
 
-            if (!$isLeagueOrganizer && !$isHomeCoach && !$isAwayCoach) {
+            if (!$isHomeCoach && !$isAwayCoach) {
                 $_SESSION['flash_error'] = 'Tylko opiekun jednej z drużyn biorących udział w meczu może zweryfikować protokół.';
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
@@ -279,8 +510,23 @@ class MatchController
 
             if ($action === 'verify_protocol') {
                 $side = $isAwayCoach && !$isHomeCoach ? 'away' : 'home';
+                $alreadyVerified = ($side === 'home' && $match->verifiedByHome) || ($side === 'away' && $match->verifiedByAway);
+                if ($alreadyVerified) {
+                    $otherVerified = $side === 'home' ? $match->verifiedByAway : $match->verifiedByHome;
+                    $_SESSION['flash_success'] = $otherVerified
+                        ? 'Protokół meczowy został już w pełni zatwierdzony przez obie drużyny.'
+                        : 'Już zatwierdziłeś ten protokół. Oczekuje na zatwierdzenie drugiego trenera.';
+                    header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
+                    exit;
+                }
+
                 $this->matchRepository->verifyProtocolByCoach($matchId, $side);
-                $_SESSION['flash_success'] = 'Protokół meczowy został potwierdzony.';
+                $updatedMatch = $this->matchRepository->findById($matchId);
+                if ($updatedMatch !== null && $updatedMatch->protocolStatus === 'verified') {
+                    $_SESSION['flash_success'] = 'Protokół meczowy został potwierdzony przez obie drużyny i w pełni zatwierdzony.';
+                } else {
+                    $_SESSION['flash_success'] = 'Protokół został przez Ciebie zatwierdzony. Oczekuje teraz na zatwierdzenie drugiego trenera.';
+                }
                 header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
                 exit;
             }

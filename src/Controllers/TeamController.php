@@ -7,6 +7,8 @@ class TeamController
     private LeagueRepository $leagueRepository;
     private TeamRepository $teamRepository;
     private PlayerRepository $playerRepository;
+    private UserRepository $userRepository;
+    private LeagueRefereeRepository $leagueRefereeRepository;
     private SubscriptionRepository $subscriptionRepository;
     private AuthService $authService;
 
@@ -14,14 +16,38 @@ class TeamController
         LeagueRepository $leagueRepository,
         TeamRepository $teamRepository,
         PlayerRepository $playerRepository,
+        UserRepository $userRepository,
+        LeagueRefereeRepository $leagueRefereeRepository,
         SubscriptionRepository $subscriptionRepository,
         AuthService $authService
     ) {
         $this->leagueRepository = $leagueRepository;
         $this->teamRepository = $teamRepository;
         $this->playerRepository = $playerRepository;
+        $this->userRepository = $userRepository;
+        $this->leagueRefereeRepository = $leagueRefereeRepository;
         $this->subscriptionRepository = $subscriptionRepository;
         $this->authService = $authService;
+    }
+
+    public function getTeamRegistrationRestriction(User $user): ?string
+    {
+        if ($user->isAdmin()) {
+            return null;
+        }
+
+        if ($this->leagueRefereeRepository->isRefereeInAnyLeague($user->id)) {
+            return 'Sędziowie nie mogą zgłaszać własnych drużyn.';
+        }
+
+        if (
+            $this->leagueRepository->countByOrganizerId($user->id) > 0
+            || $this->subscriptionRepository->findActiveByUserId($user->id) !== null
+        ) {
+            return 'Organizatorzy nie mogą zgłaszać własnych drużyn.';
+        }
+
+        return null;
     }
 
     /**
@@ -53,10 +79,24 @@ class TeamController
         $teamsWithPlayers = [];
         $manageableTeams = [];
 
+        $userCoachedTeam = null;
+        $activeUsers = [];
+        $coachTeamMap = [];
+        $coachRestrictionMap = [];
+        $teamRegistrationRestriction = $currentUser !== null
+            ? $this->getTeamRegistrationRestriction($currentUser)
+            : null;
+
         if ($activeLeague !== null) {
             $teams = $this->teamRepository->findByLeagueId($activeLeague->id, false);
             foreach ($teams as $team) {
+                if ($team->coachId !== null) {
+                    $coachTeamMap[$team->coachId] = $team;
+                }
                 $isOwner = $currentUser !== null && $team->coachId === $currentUser->id;
+                if ($isOwner) {
+                    $userCoachedTeam = $team;
+                }
                 if (!$team->isApproved && !$isLeagueManager && !$isOwner) {
                     continue;
                 }
@@ -71,6 +111,19 @@ class TeamController
 
                 if ($canManage) {
                     $manageableTeams[] = $team;
+                }
+            }
+
+            if ($isLeagueManager) {
+                $activeUsers = $this->userRepository->findActiveUsers();
+                foreach ($this->leagueRefereeRepository->findAllRefereeUserIds() as $refUid) {
+                    $coachRestrictionMap[$refUid] = 'sędzia';
+                }
+                foreach ($this->leagueRepository->findAllOrganizerUserIds() as $orgUid) {
+                    $coachRestrictionMap[$orgUid] = $coachRestrictionMap[$orgUid] ?? 'organizator';
+                }
+                foreach ($this->subscriptionRepository->findActiveSubscriptionsMap() as $subUid => $sub) {
+                    $coachRestrictionMap[$subUid] = $coachRestrictionMap[$subUid] ?? 'organizator';
                 }
             }
         }
@@ -94,6 +147,11 @@ class TeamController
             'editPlayer' => $editPlayer,
             'isLeagueManager' => $isLeagueManager,
             'leagueSearch' => $leagueSearch,
+            'userCoachedTeam' => $userCoachedTeam,
+            'activeUsers' => $activeUsers,
+            'coachTeamMap' => $coachTeamMap,
+            'coachRestrictionMap' => $coachRestrictionMap,
+            'teamRegistrationRestriction' => $teamRegistrationRestriction,
         ];
     }
 
@@ -114,6 +172,13 @@ class TeamController
         $leagueId = (int) ($_POST['league_id'] ?? 0);
 
         if ($action === 'create_team') {
+            $restriction = $this->getTeamRegistrationRestriction($currentUser);
+            if ($restriction !== null) {
+                $_SESSION['flash_error'] = $restriction;
+                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                exit;
+            }
+
             $name = trim((string) ($_POST['team_name'] ?? ''));
             $league = $leagueId > 0 ? $this->leagueRepository->findById($leagueId) : null;
             if ($league === null || $name === '') {
@@ -145,8 +210,50 @@ class TeamController
                 }
             }
 
+            $coachId = $currentUser->id;
+            if ($isLeagueManager) {
+                if (array_key_exists('coach_id', $_POST)) {
+                    $rawCoachId = trim((string) ($_POST['coach_id'] ?? ''));
+                    if ($rawCoachId === '') {
+                        $coachId = null;
+                    } else {
+                        $coachId = (int) $rawCoachId;
+                        $coachUser = $coachId > 0 ? $this->userRepository->findById($coachId) : null;
+                        if ($coachUser === null || !$coachUser->isActive) {
+                            $_SESSION['flash_error'] = 'Wybrany trener nie istnieje lub konto jest nieaktywne.';
+                            header('Location: index.php?page=teams&league_id=' . $leagueId);
+                            exit;
+                        }
+                        if ($this->getTeamRegistrationRestriction($coachUser) !== null) {
+                            $_SESSION['flash_error'] = 'Sędziowie oraz organizatorzy nie mogą prowadzić drużyn.';
+                            header('Location: index.php?page=teams&league_id=' . $leagueId);
+                            exit;
+                        }
+                    }
+                } elseif ($this->teamRepository->findByLeagueIdAndCoachId($leagueId, $currentUser->id) !== null) {
+                    $coachId = null;
+                }
+            }
+
+            if ($coachId !== null) {
+                $existingCoachTeam = $this->teamRepository->findByLeagueIdAndCoachId($leagueId, $coachId);
+                if ($existingCoachTeam !== null) {
+                    $_SESSION['flash_error'] = $coachId === $currentUser->id
+                        ? 'Prowadzisz już drużynę "' . $existingCoachTeam->name . '" w tej lidze. Ten sam trener nie może trenować dwóch drużyn w jednej lidze.'
+                        : 'Wybrany trener prowadzi już drużynę "' . $existingCoachTeam->name . '" w tej lidze. Ten sam trener nie może trenować dwóch drużyn w jednej lidze.';
+                    header('Location: index.php?page=teams&league_id=' . $leagueId);
+                    exit;
+                }
+            }
+
             $autoApprove = $isLeagueManager;
-            $this->teamRepository->create($leagueId, $currentUser->id, $name, $autoApprove);
+            try {
+                $this->teamRepository->create($leagueId, $coachId, $name, $autoApprove);
+            } catch (PDOException $exception) {
+                $_SESSION['flash_error'] = 'Nie można dodać drużyny — wybrany trener prowadzi już drużynę w tej lidze.';
+                header('Location: index.php?page=teams&league_id=' . $leagueId);
+                exit;
+            }
 
             $_SESSION['flash_success'] = $autoApprove
                 ? 'Dodano i zatwierdzono drużynę "' . $name . '".'

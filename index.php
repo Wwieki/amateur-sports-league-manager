@@ -95,7 +95,7 @@ $leagueController = new LeagueController(
     $scheduleService,
     $authService
 );
-$teamController = new TeamController($leagueRepo, $teamRepo, $playerRepo, $subscriptionRepo, $authService);
+$teamController = new TeamController($leagueRepo, $teamRepo, $playerRepo, $userRepo, $leagueRefereeRepo, $subscriptionRepo, $authService);
 $matchController = new MatchController($leagueRepo, $matchRepo, $playerRepo, $leagueRefereeRepo, $authService);
 $adminController = new AdminController(
     $pdo,
@@ -113,6 +113,7 @@ $selectedLeagueId = isset($_GET['league_id']) ? (int) $_GET['league_id'] : null;
 $selectedMatchId = isset($_GET['match_id']) ? (int) $_GET['match_id'] : null;
 $editLeagueId = isset($_GET['edit_league_id']) ? (int) $_GET['edit_league_id'] : null;
 $editPlayerId = isset($_GET['edit_player_id']) ? (int) $_GET['edit_player_id'] : null;
+$editEventId = isset($_GET['edit_event_id']) ? (int) $_GET['edit_event_id'] : null;
 $roundFilter = isset($_GET['round']) && $_GET['round'] !== '' ? (int) $_GET['round'] : null;
 $weekFilter = isset($_GET['week']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $_GET['week']) ? (string) $_GET['week'] : null;
 $teamFilter = isset($_GET['team']) && $_GET['team'] !== '' ? (int) $_GET['team'] : null;
@@ -183,7 +184,7 @@ if ($page === 'home') {
         $selectedLeagueId = $viewData['activeLeague']->id;
     }
 } elseif ($page === 'protocol') {
-    $viewData = $matchController->getProtocolPageData($selectedLeagueId, $selectedMatchId);
+    $viewData = $matchController->getProtocolPageData($selectedLeagueId, $selectedMatchId, $editEventId);
     if ($viewData['activeLeague'] !== null) {
         $selectedLeagueId = $viewData['activeLeague']->id;
     }

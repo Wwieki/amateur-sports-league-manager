@@ -83,6 +83,15 @@ class TeamRepository
         ]);
     }
 
+    public function updateCoach(int $id, ?int $coachId): void
+    {
+        $stmt = $this->db->prepare('UPDATE teams SET coach_id = :coach_id WHERE id = :id');
+        $stmt->execute([
+            'coach_id' => $coachId,
+            'id' => $id,
+        ]);
+    }
+
     public function setApproval(int $id, bool $isApproved): void
     {
         $stmt = $this->db->prepare('UPDATE teams SET is_approved = :is_approved WHERE id = :id');
@@ -128,5 +137,43 @@ class TeamRepository
         $row = $stmt->fetch();
 
         return $row ? new Team($row) : null;
+    }
+
+    public function findByLeagueIdAndCoachId(int $leagueId, int $coachId, ?int $excludeTeamId = null): ?Team
+    {
+        $sql = 'SELECT t.*, u.full_name AS coach_name
+                FROM teams t
+                LEFT JOIN users u ON t.coach_id = u.id
+                WHERE t.league_id = :league_id AND t.coach_id = :coach_id';
+        $params = [
+            'league_id' => $leagueId,
+            'coach_id' => $coachId,
+        ];
+        if ($excludeTeamId !== null) {
+            $sql .= ' AND t.id <> :exclude_id';
+            $params['exclude_id'] = $excludeTeamId;
+        }
+        $sql .= ' LIMIT 1';
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch();
+
+        return $row ? new Team($row) : null;
+    }
+
+    /**
+     * @return array<int, Team>
+     */
+    public function findCoachTeamMapByLeagueId(int $leagueId): array
+    {
+        $map = [];
+        foreach ($this->findByLeagueId($leagueId, false) as $team) {
+            if ($team->coachId !== null) {
+                $map[$team->coachId] = $team;
+            }
+        }
+
+        return $map;
     }
 }

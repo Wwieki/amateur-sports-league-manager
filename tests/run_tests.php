@@ -25,6 +25,8 @@ require_once __DIR__ . '/../src/Services/CsrfService.php';
 require_once __DIR__ . '/../src/Services/AuthService.php';
 require_once __DIR__ . '/../src/Services/StandingsService.php';
 require_once __DIR__ . '/../src/Services/ScheduleService.php';
+require_once __DIR__ . '/../src/Controllers/MatchController.php';
+require_once __DIR__ . '/../src/Controllers/TeamController.php';
 
 function assertTrue(bool $condition, string $message): void
 {
@@ -117,6 +119,7 @@ function createInMemoryDb(): PDO
             name TEXT NOT NULL,
             is_approved INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (league_id, coach_id),
             FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
             FOREIGN KEY (coach_id) REFERENCES users(id) ON DELETE SET NULL
         );
@@ -288,9 +291,17 @@ assertEquals(1, count($leagueRepo->search('Nowogród')), 'League search by name 
 assertEquals(1, count($leagueRepo->search('Siatkówka')), 'League search by discipline should find 1 league');
 assertEquals(2, count($leagueRepo->search('2026')), 'League search by season should find 2 leagues');
 
+$regCoach2 = $authService->register('coach2@test.pl', 'Secret123', 'Marek', 'Trener2', 'Secret123');
+assertTrue($regCoach2['success'], 'Coach 2 registration should succeed');
+$coach2Id = $regCoach2['user']->id;
+
+$regCoach3 = $authService->register('coach3@test.pl', 'Secret123', 'Tomasz', 'Trener3', 'Secret123');
+assertTrue($regCoach3['success'], 'Coach 3 registration should succeed');
+$coach3Id = $regCoach3['user']->id;
+
 $t1 = $teamRepo->create($leagueId, $coachId, 'Team Alpha', true);
-$t2 = $teamRepo->create($leagueId, $coachId, 'Team Beta', true);
-$t3 = $teamRepo->create($leagueId, $coachId, 'Team Gamma', false);
+$t2 = $teamRepo->create($leagueId, $coach2Id, 'Team Beta', true);
+$t3 = $teamRepo->create($leagueId, $coach3Id, 'Team Gamma', false);
 
 assertEquals(2, count($teamRepo->findByLeagueId($leagueId, true)), 'Only 2 teams approved initially');
 $teamRepo->setApproval($t3, true);
@@ -340,8 +351,14 @@ $m1After = $matchRepo->findById($m1->id);
 assertEquals('submitted', $m1After->protocolStatus, 'Protocol status should be submitted after score');
 
 $matchRepo->verifyProtocolByCoach($m1->id, 'home');
+$m1AfterHome = $matchRepo->findById($m1->id);
+assertTrue($m1AfterHome->verifiedByHome && !$m1AfterHome->verifiedByAway, 'Home coach should be marked verified while away remains pending');
+assertEquals('submitted', $m1AfterHome->protocolStatus, 'Protocol status should remain submitted until both coaches confirm');
+
+$matchRepo->verifyProtocolByCoach($m1->id, 'away');
 $m1Verified = $matchRepo->findById($m1->id);
-assertEquals('verified', $m1Verified->protocolStatus, 'Protocol status should be verified after coach confirmation');
+assertTrue($m1Verified->verifiedByHome && $m1Verified->verifiedByAway, 'Both coaches should be marked verified');
+assertEquals('verified', $m1Verified->protocolStatus, 'Protocol status should be verified after both coaches confirm');
 
 $matchRepo->disputeProtocol($m1->id, 'Błędny wynik');
 assertEquals('disputed', $matchRepo->findById($m1->id)->protocolStatus, 'Protocol status should be disputed');
@@ -403,5 +420,198 @@ $leagueRepo->update($iconLeagueId, 'Liga z Ikoną', 'Piłka nożna', 'Wiosna 202
 assertEquals('public/uploads/leagues/updated.png', $leagueRepo->findById($iconLeagueId)->iconPath, 'League icon_path should be persisted on update');
 $passed++;
 echo "[PASS] LeagueIconService PNG validation & icon_path persistence\n";
+
+// 11. Unique coach per league enforcement
+$existingCoachTeam = $teamRepo->findByLeagueIdAndCoachId($leagueId, $coachId);
+assertTrue($existingCoachTeam !== null && $existingCoachTeam->id === $t1, 'findByLeagueIdAndCoachId should return existing team');
+assertEquals(null, $teamRepo->findByLeagueIdAndCoachId($leagueId, $coachId, $t1), 'findByLeagueIdAndCoachId with excludeTeamId should return null');
+
+$duplicateBlocked = false;
+try {
+    $teamRepo->create($leagueId, $coachId, 'Team Duplicate Coach', true);
+} catch (PDOException $e) {
+    $duplicateBlocked = true;
+}
+assertTrue($duplicateBlocked, 'Same coach cannot train two teams in the same league');
+
+$otherLeagueTeamId = $teamRepo->create($league2Id, $coachId, 'Team In League 2', true);
+assertTrue($otherLeagueTeamId > 0, 'Same coach CAN train a team in a different league');
+
+$nullCoachTeam1 = $teamRepo->create($league2Id, null, 'Team Unassigned 1', false);
+$nullCoachTeam2 = $teamRepo->create($league2Id, null, 'Team Unassigned 2', false);
+assertTrue($nullCoachTeam1 > 0 && $nullCoachTeam2 > 0, 'Multiple unassigned (NULL coach) teams should be allowed in the same league');
+
+$updateDuplicateBlocked = false;
+try {
+    $teamRepo->updateCoach($nullCoachTeam1, $coachId);
+} catch (PDOException $e) {
+    $updateDuplicateBlocked = true;
+}
+assertTrue($updateDuplicateBlocked, 'Updating team coach to an already assigned coach in the same league should fail');
+
+$teamRepo->updateCoach($nullCoachTeam1, $coach2Id);
+assertEquals($coach2Id, $teamRepo->findById($nullCoachTeam1)->coachId, 'Updating team coach to a free coach should succeed');
+$passed++;
+echo "[PASS] Unique coach per league enforcement\n";
+
+// 12. Protocol goal counting, score sync, and score-vs-goals validation
+$matchController = new MatchController($leagueRepo, $matchRepo, $playerRepo, $leagueRefereeRepo, $authService);
+$mProtoId = $matchRepo->create($leagueId, 99, $t1, $t2, '2026-12-22 18:00:00', 'Orlik 1', $refId);
+$mProto = $matchRepo->findById($mProtoId);
+
+assertEquals(['home' => 0, 'away' => 0], $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2), 'Initial goal counts should be 0:0');
+assertEquals(null, $matchController->validateScoreAgainstGoals($mProto, 0, 0), '0:0 score should be valid when 0 goals recorded');
+assertTrue($matchController->validateScoreAgainstGoals($mProto, 1, 0) !== null, '1:0 score should be rejected when 0 goals recorded');
+assertTrue($matchController->validateScoreAgainstGoals($mProto, -1, 0) !== null, 'Negative score should be rejected');
+
+$g1Id = $matchRepo->addEvent($mProtoId, $p1, 'goal', 10);
+$countsAfterG1 = $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2);
+assertEquals(['home' => 1, 'away' => 0], $countsAfterG1, 'Goal count should reflect 1 home goal');
+$matchRepo->syncScoreFromEvents($mProtoId, $countsAfterG1['home'], $countsAfterG1['away']);
+$mProtoAfterG1 = $matchRepo->findById($mProtoId);
+assertEquals(1, $mProtoAfterG1->homeScore, 'Draft home_score should sync to 1');
+assertEquals(0, $mProtoAfterG1->awayScore, 'Draft away_score should sync to 0');
+assertEquals('scheduled', $mProtoAfterG1->status, 'Match should stay scheduled until score is explicitly confirmed');
+
+$matchRepo->addEvent($mProtoId, $p2, 'assist', 12);
+$countsAfterAssist = $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2);
+assertEquals(['home' => 1, 'away' => 0], $countsAfterAssist, 'Assist event must not change goal counts');
+
+assertTrue($matchController->validateScoreAgainstGoals($mProtoAfterG1, 2, 0) !== null, '2:0 score should be rejected when only 1 home goal recorded');
+assertEquals(null, $matchController->validateScoreAgainstGoals($mProtoAfterG1, 1, 0), '1:0 score should pass validation when 1 home goal recorded');
+
+$g2Id = $matchRepo->addEvent($mProtoId, $p2, 'goal', 25);
+$countsAfterG2 = $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2);
+assertEquals(['home' => 1, 'away' => 1], $countsAfterG2, 'Goal count should reflect 1:1');
+$matchRepo->syncScoreFromEvents($mProtoId, $countsAfterG2['home'], $countsAfterG2['away']);
+assertEquals(1, $matchRepo->findById($mProtoId)->awayScore, 'away_score should sync to 1');
+
+$matchRepo->deleteEvent($g1Id);
+$countsAfterDelete = $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2);
+assertEquals(['home' => 0, 'away' => 1], $countsAfterDelete, 'Goal count should update to 0:1 after deleting home goal');
+$matchRepo->syncScoreFromEvents($mProtoId, $countsAfterDelete['home'], $countsAfterDelete['away']);
+assertEquals(0, $matchRepo->findById($mProtoId)->homeScore, 'home_score should sync back to 0 after deleting goal');
+assertTrue($matchController->validateScoreAgainstGoals($matchRepo->findById($mProtoId), 1, 1) !== null, '1:1 should be rejected after deleting home goal');
+assertEquals(null, $matchController->validateScoreAgainstGoals($matchRepo->findById($mProtoId), 0, 1), '0:1 should pass validation after deleting home goal');
+$passed++;
+echo "[PASS] Protocol goal counts, score sync, and score-vs-goals validation\n";
+
+// 13. Protocol sections & two-coach approval transitions (referee -> coaches -> second coach)
+$leagueRefereeRepo->assign($leagueId, $refId, $orgId);
+$_SESSION['user_id'] = $refId;
+$refDataBefore = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$pendingFillIds = array_map(static fn(MatchGame $m): int => $m->id, $refDataBefore['refereeSections']['pending_fill'] ?? []);
+assertTrue(in_array($mProtoId, $pendingFillIds, true), 'Scheduled match should appear in referee pending_fill section');
+
+$_SESSION['user_id'] = $coachId;
+$c1DataBefore = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$c1FillingIds = array_map(static fn(MatchGame $m): int => $m->id, $c1DataBefore['coachSections']['referee_filling'] ?? []);
+assertTrue(in_array($mProtoId, $c1FillingIds, true), 'Scheduled match should appear in coach referee_filling section');
+
+// Referee submits 0:1 score
+$matchRepo->updateScore($mProtoId, 0, 1, $refId);
+
+$_SESSION['user_id'] = $refId;
+$refDataAfterSubmit = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$waitingCoachesIds = array_map(static fn(MatchGame $m): int => $m->id, $refDataAfterSubmit['refereeSections']['waiting_coaches'] ?? []);
+assertTrue(in_array($mProtoId, $waitingCoachesIds, true), 'Submitted match should move to referee waiting_coaches section');
+
+$_SESSION['user_id'] = $coachId;
+$c1DataAfterSubmit = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$c1ApproveIds = array_map(static fn(MatchGame $m): int => $m->id, $c1DataAfterSubmit['coachSections']['to_approve'] ?? []);
+assertTrue(in_array($mProtoId, $c1ApproveIds, true), 'Submitted match should appear in coach 1 to_approve section');
+
+// Coach 1 (home) confirms -> moves to waiting_other_coach for Coach 1, stays in to_approve for Coach 2
+$matchRepo->verifyProtocolByCoach($mProtoId, 'home');
+
+$_SESSION['user_id'] = $coachId;
+$c1DataAfterOwn = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$c1WaitingIds = array_map(static fn(MatchGame $m): int => $m->id, $c1DataAfterOwn['coachSections']['waiting_other_coach'] ?? []);
+assertTrue(in_array($mProtoId, $c1WaitingIds, true), 'Match confirmed by coach 1 should move to waiting_other_coach section');
+assertTrue($c1DataAfterOwn['coachMatchState']['hasCurrentCoachVerified'] && !$c1DataAfterOwn['coachMatchState']['hasOtherCoachVerified'], 'Coach 1 state should show waiting for other coach');
+
+$_SESSION['user_id'] = $coach2Id;
+$c2DataBeforeOwn = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$c2ApproveIds = array_map(static fn(MatchGame $m): int => $m->id, $c2DataBeforeOwn['coachSections']['to_approve'] ?? []);
+assertTrue(in_array($mProtoId, $c2ApproveIds, true), 'Match should remain in coach 2 to_approve section');
+assertTrue(!$c2DataBeforeOwn['coachMatchState']['hasCurrentCoachVerified'] && $c2DataBeforeOwn['coachMatchState']['hasOtherCoachVerified'], 'Coach 2 state should show first coach already verified');
+
+// Coach 2 (away) confirms -> moves to verified for both coaches and referee
+$matchRepo->verifyProtocolByCoach($mProtoId, 'away');
+
+$_SESSION['user_id'] = $coachId;
+$c1DataFinal = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$c1VerifiedIds = array_map(static fn(MatchGame $m): int => $m->id, $c1DataFinal['coachSections']['verified'] ?? []);
+assertTrue(in_array($mProtoId, $c1VerifiedIds, true), 'Fully verified match should move to coach verified section');
+
+$_SESSION['user_id'] = $refId;
+$refDataFinal = $matchController->getProtocolPageData($leagueId, $mProtoId);
+$refVerifiedIds = array_map(static fn(MatchGame $m): int => $m->id, $refDataFinal['refereeSections']['verified'] ?? []);
+assertTrue(in_array($mProtoId, $refVerifiedIds, true), 'Fully verified match should move to referee verified section');
+$passed++;
+echo "[PASS] Protocol sections & two-coach approval transitions\n";
+
+// 14. Protocol event editing & role permissions (referee & organizer allowed, coach denied)
+$_SESSION['user_id'] = $refId;
+$refEditData = $matchController->getProtocolPageData($leagueId, $mProtoId, $g2Id);
+assertTrue($refEditData['editEvent'] !== null && $refEditData['editEvent']->id === $g2Id, 'Assigned referee should be able to open event for editing');
+
+$_SESSION['user_id'] = $orgId;
+$orgEditData = $matchController->getProtocolPageData($leagueId, $mProtoId, $g2Id);
+assertTrue($orgEditData['editEvent'] !== null && $orgEditData['editEvent']->id === $g2Id, 'League organizer should be able to open event for editing');
+
+$_SESSION['user_id'] = $coachId;
+$coachEditData = $matchController->getProtocolPageData($leagueId, $mProtoId, $g2Id);
+assertEquals(null, $coachEditData['editEvent'], 'Coach must not receive editEvent');
+
+// Change g2 from away goal (p2, 25') to home goal (p1, 40') -> score syncs from 0:1 to 1:0
+$matchRepo->updateEvent($g2Id, $p1, 'goal', 40);
+$editedEvent = $matchRepo->findEventById($g2Id);
+assertEquals($p1, $editedEvent->playerId, 'Edited event player_id should update');
+assertEquals('goal', $editedEvent->eventType, 'Edited event type should remain goal');
+assertEquals(40, $editedEvent->minute, 'Edited event minute should update');
+$countsAfterEdit = $matchRepo->getGoalCountsByMatchId($mProtoId, $t1, $t2);
+assertEquals(['home' => 1, 'away' => 0], $countsAfterEdit, 'Goal counts should reflect team change after editing goal event');
+$matchRepo->syncScoreFromEvents($mProtoId, $countsAfterEdit['home'], $countsAfterEdit['away']);
+$mAfterGoalEdit = $matchRepo->findById($mProtoId);
+assertEquals(1, $mAfterGoalEdit->homeScore, 'Home score should sync to 1 after moving goal to home player');
+assertEquals(0, $mAfterGoalEdit->awayScore, 'Away score should sync to 0 after moving goal to home player');
+$passed++;
+echo "[PASS] Protocol event editing & permission checks\n";
+
+// 15. Referees and organizers cannot register their own teams
+$teamController = new TeamController(
+    $leagueRepo,
+    $teamRepo,
+    $playerRepo,
+    $userRepo,
+    $leagueRefereeRepo,
+    $subscriptionRepo,
+    $authService
+);
+
+$refUser = $userRepo->findById($refId);
+assertTrue($teamController->getTeamRegistrationRestriction($refUser) !== null, 'Assigned referee must be blocked from registering a team');
+
+$orgUser = $userRepo->findById($orgId);
+assertTrue($teamController->getTeamRegistrationRestriction($orgUser) !== null, 'League organizer must be blocked from registering a team');
+
+$regSubOnly = $authService->register('subonly@test.pl', 'Secret123', 'Karol', 'Subskrybent', 'Secret123');
+assertTrue($regSubOnly['success'], 'Subscriber user registration should succeed');
+$subOnlyId = $regSubOnly['user']->id;
+$subscriptionRepo->createSubscription($subOnlyId, $startPlan, 'card');
+assertTrue($teamController->getTeamRegistrationRestriction($userRepo->findById($subOnlyId)) !== null, 'User with active organizer subscription must be blocked from registering a team');
+
+assertEquals(null, $teamController->getTeamRegistrationRestriction($userRepo->findById($coach3Id)), 'Regular user/coach should be allowed to register a team');
+
+$_SESSION['user_id'] = $refId;
+$refTeamsData = $teamController->getTeamsPageData($leagueId);
+assertTrue($refTeamsData['teamRegistrationRestriction'] !== null, 'getTeamsPageData should pass restriction for referee');
+
+$leagueRefereeRepo->remove($leagueId, $refId);
+assertEquals(null, $teamController->getTeamRegistrationRestriction($userRepo->findById($refId)), 'User removed as referee from all leagues can register a team again');
+
+$passed++;
+echo "[PASS] Referees & organizers blocked from registering teams\n";
 
 echo "\nAll {$passed} test suites passed.\n";

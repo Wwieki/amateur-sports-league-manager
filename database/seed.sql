@@ -21,7 +21,11 @@ INSERT INTO users (id, email, password_hash, first_name, last_name, full_name, r
 (5, 'trener2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Michał', 'Kamiński', 'Michał Kamiński', 'user', 1),
 (6, 'sedzia2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Krzysztof', 'Majewski', 'Krzysztof Majewski', 'user', 1),
 (7, 'organizator2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Grzegorz', 'Kaczmarczyk', 'Grzegorz Kaczmarczyk', 'user', 1),
-(8, 'trener3@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Artur', 'Woźniak', 'Artur Woźniak', 'user', 1);
+(8, 'trener3@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Artur', 'Woźniak', 'Artur Woźniak', 'user', 1),
+(9, 'trener4@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Tomasz', 'Grabowski', 'Tomasz Grabowski', 'user', 1),
+(10, 'trener5@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Kamil', 'Kowalczyk', 'Kamil Kowalczyk', 'user', 1),
+(11, 'trener6@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Łukasz', 'Dąbrowski', 'Łukasz Dąbrowski', 'user', 1),
+(12, 'trener7@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Mateusz', 'Jankowski', 'Mateusz Jankowski', 'user', 1);
 
 INSERT INTO subscription_plans (id, code, name, description, price_pln, duration_days, max_leagues, max_teams_per_league, max_referees_per_league, features_json, is_popular) VALUES
 (1, 'start', 'Pakiet Start', 'Idealny na początek dla lokalnych rozgrywek osiedlowych lub szkolnych.', 49.00, 180, 1, 12, 3, '["1 aktywna liga w systemie","Do 12 drużyn w lidze","Do 3 sędziów przypisanych do ligi","Automatyczny generator terminarza","Publiczna tabela i statystyki zawodników"]', 0),
@@ -39,22 +43,22 @@ INSERT INTO leagues (id, organizer_id, name, discipline, season, points_win, poi
 
 INSERT INTO teams (id, league_id, coach_id, name, is_approved) VALUES
 (1, 1, 3, 'Błękitni Nowogród', 1),
-(2, 1, 3, 'Iskra Staroleśna', 1),
+(2, 1, 9, 'Iskra Staroleśna', 1),
 (3, 1, 5, 'Grom Złotopole', 1),
-(4, 1, 5, 'Korona Srebrna Góra', 1),
+(4, 1, 10, 'Korona Srebrna Góra', 1),
 (5, 1, 8, 'Pogoń Brzeziny', 1),
-(6, 1, 8, 'Sokół Dębowiec', 1),
-(7, 1, 5, 'Wicher Kamionka', 0),
+(6, 1, 11, 'Sokół Dębowiec', 1),
+(7, 1, 12, 'Wicher Kamionka', 0),
 
 (8, 2, 3, 'Nowogród Hawks', 1),
 (9, 2, 5, 'Złotopole Bulls', 1),
 (10, 2, 8, 'Srebrna Góra Rockets', 1),
-(11, 2, 3, 'Brzeziny Falcons', 1),
+(11, 2, 9, 'Brzeziny Falcons', 1),
 
 (12, 3, 3, 'Set Staroleśna', 1),
 (13, 3, 5, 'As Nowogród', 1),
 (14, 3, 8, 'Blok Dębowiec', 1),
-(15, 3, 5, 'Siatka Kamionka', 1);
+(15, 3, 10, 'Siatka Kamionka', 1);
 
 INSERT INTO players (id, team_id, first_name, last_name, jersey_number, position) VALUES
 -- Team 1: Blekitni Nowogrod (11 podstawowych + 3 rezerwowych)

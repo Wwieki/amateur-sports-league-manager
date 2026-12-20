@@ -150,6 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
             select.dataset.enhanced = '1';
 
             const isCompact = Boolean(select.closest('.data-table.compact')) || Boolean(select.closest('.inline-form'));
+            const isTwoColumns = select.getAttribute('data-picker-layout') === 'two-columns';
 
             let title = select.getAttribute('data-picker-title') || '';
             if (!title && select.id) {
@@ -185,7 +186,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const updateTriggerLabel = () => {
                 const selectedOpt = select.options[select.selectedIndex];
-                triggerText.textContent = selectedOpt ? selectedOpt.textContent.trim() : title;
+                if (selectedOpt) {
+                    const optTeam = selectedOpt.getAttribute('data-team-name') || '';
+                    triggerText.textContent = isTwoColumns && optTeam
+                        ? `${selectedOpt.textContent.trim()} (${optTeam})`
+                        : selectedOpt.textContent.trim();
+                } else {
+                    triggerText.textContent = title;
+                }
             };
             updateTriggerLabel();
 
@@ -196,7 +204,7 @@ document.addEventListener('DOMContentLoaded', () => {
             backdrop.hidden = true;
 
             const modal = document.createElement('div');
-            modal.className = 'picker-modal card';
+            modal.className = 'picker-modal card' + (isTwoColumns ? ' picker-modal-wide' : '');
             modal.setAttribute('role', 'dialog');
             modal.setAttribute('aria-modal', 'true');
             modal.setAttribute('aria-label', title);
@@ -216,20 +224,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const totalOptions = select.querySelectorAll('option').length;
             let searchInput = null;
-            if (totalOptions >= 5) {
+            if (totalOptions >= 5 || isTwoColumns) {
                 const searchWrap = document.createElement('div');
                 searchWrap.className = 'picker-modal-search';
                 searchInput = document.createElement('input');
                 searchInput.type = 'text';
                 searchInput.className = 'picker-search-input';
-                searchInput.placeholder = 'Szukaj...';
+                searchInput.placeholder = isTwoColumns
+                    ? 'Szukaj po numerze, nazwisku lub pozycji...'
+                    : 'Szukaj...';
                 searchInput.autocomplete = 'off';
                 searchWrap.appendChild(searchInput);
                 modal.appendChild(searchWrap);
             }
 
+            const optgroupEls = Array.from(select.children).filter((child) => child.tagName === 'OPTGROUP');
+            let activeGroupIndex = -1;
+            const teamFilterChips = [];
+
+            if (isTwoColumns && optgroupEls.length > 1) {
+                const chipsWrap = document.createElement('div');
+                chipsWrap.className = 'picker-chips';
+
+                const allChip = document.createElement('button');
+                allChip.type = 'button';
+                allChip.className = 'picker-chip active';
+                allChip.textContent = 'Obie drużyny';
+                allChip.dataset.groupIdx = '-1';
+                chipsWrap.appendChild(allChip);
+                teamFilterChips.push(allChip);
+
+                optgroupEls.forEach((grp, idx) => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = 'picker-chip';
+                    const grpLabel = grp.getAttribute('label') || `Drużyna ${idx + 1}`;
+                    const grpCount = grp.querySelectorAll('option').length;
+                    chip.textContent = `${grpLabel} (${grpCount})`;
+                    chip.dataset.groupIdx = String(idx);
+                    chipsWrap.appendChild(chip);
+                    teamFilterChips.push(chip);
+                });
+
+                modal.appendChild(chipsWrap);
+            }
+
             const optionsList = document.createElement('div');
-            optionsList.className = 'picker-options-list';
+            optionsList.className = 'picker-options-list' + (isTwoColumns ? ' picker-options-split' : '');
 
             const emptyMsg = document.createElement('div');
             emptyMsg.className = 'picker-empty';
@@ -244,20 +285,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 btn.type = 'button';
                 btn.className = 'picker-option-card' + (opt.selected ? ' active' : '');
                 btn.dataset.value = opt.value;
-                btn.dataset.search = normalizeText(opt.textContent.trim());
+                btn.dataset.search = normalizeText(opt.getAttribute('data-search') || opt.textContent.trim());
                 if (opt.disabled) {
                     btn.disabled = true;
                 }
 
-                const labelSpan = document.createElement('span');
-                labelSpan.className = 'picker-option-label';
-                labelSpan.textContent = opt.textContent.trim();
+                const metaText = (opt.getAttribute('data-meta') || '').trim();
+                if (metaText !== '') {
+                    const textStack = document.createElement('div');
+                    textStack.className = 'picker-option-text-stack';
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'picker-option-label';
+                    labelSpan.textContent = opt.textContent.trim();
+                    const metaSpan = document.createElement('small');
+                    metaSpan.className = 'picker-option-meta';
+                    metaSpan.textContent = metaText;
+                    textStack.appendChild(labelSpan);
+                    textStack.appendChild(metaSpan);
+                    btn.appendChild(textStack);
+                } else {
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'picker-option-label';
+                    labelSpan.textContent = opt.textContent.trim();
+                    btn.appendChild(labelSpan);
+                }
 
                 const checkSpan = document.createElement('span');
                 checkSpan.className = 'picker-check';
                 checkSpan.innerHTML = opt.selected ? '&#10003;' : '';
-
-                btn.appendChild(labelSpan);
                 btn.appendChild(checkSpan);
 
                 btn.addEventListener('click', () => {
@@ -286,23 +341,79 @@ document.addEventListener('DOMContentLoaded', () => {
                 return btn;
             };
 
+            let groupIdxCounter = 0;
             Array.from(select.children).forEach((child) => {
                 if (child.tagName === 'OPTGROUP') {
+                    const groupIndex = groupIdxCounter++;
                     const groupWrap = document.createElement('div');
-                    groupWrap.className = 'picker-optgroup';
-                    const groupTitle = document.createElement('div');
-                    groupTitle.className = 'picker-optgroup-title';
-                    groupTitle.textContent = child.getAttribute('label') || '';
-                    groupWrap.appendChild(groupTitle);
+                    groupWrap.className = isTwoColumns ? 'picker-team-column' : 'picker-optgroup';
+
+                    const childOpts = Array.from(child.querySelectorAll('option'));
+                    let listTarget = groupWrap;
+                    let colEmptyEl = null;
+
+                    if (isTwoColumns) {
+                        const colHead = document.createElement('div');
+                        colHead.className = 'picker-team-column-head';
+
+                        const titleWrap = document.createElement('div');
+                        titleWrap.className = 'picker-team-title-wrap';
+                        const teamRole = child.getAttribute('data-team-role') || '';
+                        if (teamRole !== '') {
+                            const roleSpan = document.createElement('span');
+                            roleSpan.className = 'picker-team-role' + (groupIndex === 1 ? ' picker-team-role-away' : '');
+                            roleSpan.textContent = teamRole;
+                            titleWrap.appendChild(roleSpan);
+                        }
+                        const nameEl = document.createElement('strong');
+                        nameEl.className = 'picker-team-name';
+                        nameEl.textContent = child.getAttribute('label') || '';
+                        titleWrap.appendChild(nameEl);
+
+                        const countBadge = document.createElement('span');
+                        countBadge.className = 'badge';
+                        countBadge.textContent = String(childOpts.length);
+
+                        colHead.appendChild(titleWrap);
+                        colHead.appendChild(countBadge);
+                        groupWrap.appendChild(colHead);
+
+                        const colList = document.createElement('div');
+                        colList.className = 'picker-team-column-list';
+                        groupWrap.appendChild(colList);
+                        listTarget = colList;
+
+                        colEmptyEl = document.createElement('div');
+                        colEmptyEl.className = 'picker-column-empty';
+                        colEmptyEl.textContent = childOpts.length === 0
+                            ? 'Brak zawodników w kadrze tej drużyny.'
+                            : 'Brak pasujących zawodników.';
+                        colEmptyEl.hidden = childOpts.length > 0;
+                    } else {
+                        const groupTitle = document.createElement('div');
+                        groupTitle.className = 'picker-optgroup-title';
+                        groupTitle.textContent = child.getAttribute('label') || '';
+                        groupWrap.appendChild(groupTitle);
+                    }
 
                     const childBtns = [];
-                    Array.from(child.querySelectorAll('option')).forEach((opt) => {
+                    childOpts.forEach((opt) => {
                         const b = buildOptionButton(opt);
                         childBtns.push(b);
-                        groupWrap.appendChild(b);
+                        listTarget.appendChild(b);
                     });
 
-                    groupBlocks.push({ wrap: groupWrap, buttons: childBtns });
+                    if (colEmptyEl) {
+                        listTarget.appendChild(colEmptyEl);
+                    }
+
+                    groupBlocks.push({
+                        index: groupIndex,
+                        wrap: groupWrap,
+                        buttons: childBtns,
+                        emptyEl: colEmptyEl,
+                        total: childOpts.length,
+                    });
                     optionsList.appendChild(groupWrap);
                 } else if (child.tagName === 'OPTION') {
                     optionsList.appendChild(buildOptionButton(child));
@@ -326,13 +437,37 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 });
 
-                groupBlocks.forEach((g) => {
-                    const anyVisible = g.buttons.some((b) => !b.hidden);
-                    g.wrap.hidden = !anyVisible;
-                });
-
-                emptyMsg.hidden = visibleCount > 0;
+                if (isTwoColumns) {
+                    optionsList.classList.toggle('picker-options-split-single', activeGroupIndex !== -1);
+                    groupBlocks.forEach((g) => {
+                        const matchesGroupChip = activeGroupIndex === -1 || activeGroupIndex === g.index;
+                        g.wrap.hidden = !matchesGroupChip;
+                        if (g.emptyEl) {
+                            const anyVisible = g.buttons.some((b) => !b.hidden);
+                            g.emptyEl.textContent = g.total === 0
+                                ? 'Brak zawodników w kadrze tej drużyny.'
+                                : 'Brak pasujących zawodników.';
+                            g.emptyEl.hidden = anyVisible;
+                        }
+                    });
+                    emptyMsg.hidden = true;
+                } else {
+                    groupBlocks.forEach((g) => {
+                        const anyVisible = g.buttons.some((b) => !b.hidden);
+                        g.wrap.hidden = !anyVisible;
+                    });
+                    emptyMsg.hidden = visibleCount > 0;
+                }
             };
+
+            teamFilterChips.forEach((chip) => {
+                chip.addEventListener('click', () => {
+                    teamFilterChips.forEach((c) => c.classList.remove('active'));
+                    chip.classList.add('active');
+                    activeGroupIndex = parseInt(chip.dataset.groupIdx || '-1', 10);
+                    filterOptions();
+                });
+            });
 
             const openModal = () => {
                 if (trigger.disabled) {
@@ -341,6 +476,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (searchInput) {
                     searchInput.value = '';
                 }
+                activeGroupIndex = -1;
+                teamFilterChips.forEach((c) => {
+                    c.classList.toggle('active', c.dataset.groupIdx === '-1');
+                });
                 filterOptions();
                 backdrop.hidden = false;
                 if (searchInput) {
@@ -545,6 +684,72 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 }
             });
+        });
+    });
+
+    // Match protocol score vs goal events validation
+    document.querySelectorAll('form[data-score-form]').forEach((form) => {
+        const homeInput = form.querySelector('input[name="home_score"]');
+        const awayInput = form.querySelector('input[name="away_score"]');
+        const errorBox = form.querySelector('#score_validation_error');
+        if (!homeInput || !awayInput || !errorBox) {
+            return;
+        }
+
+        const homeTeam = form.getAttribute('data-home-team') || 'Gospodarz';
+        const awayTeam = form.getAttribute('data-away-team') || 'Gość';
+        const expectedHome = parseInt(form.getAttribute('data-home-goals') || '0', 10);
+        const expectedAway = parseInt(form.getAttribute('data-away-goals') || '0', 10);
+
+        const getValidationError = () => {
+            const homeRaw = homeInput.value.trim();
+            const awayRaw = awayInput.value.trim();
+            if (!/^-?\d+$/.test(homeRaw) || !/^-?\d+$/.test(awayRaw)) {
+                return 'Wynik meczu musi być liczbą całkowitą nieujemną.';
+            }
+
+            const homeVal = parseInt(homeRaw, 10);
+            const awayVal = parseInt(awayRaw, 10);
+            if (homeVal < 0 || awayVal < 0) {
+                return 'Wynik meczu nie może być ujemny.';
+            }
+
+            const mismatches = [];
+            if (homeVal !== expectedHome) {
+                mismatches.push(`${homeTeam} (wpisany wynik: ${homeVal}, bramki w protokole: ${expectedHome})`);
+            }
+            if (awayVal !== expectedAway) {
+                mismatches.push(`${awayTeam} (wpisany wynik: ${awayVal}, bramki w protokole: ${expectedAway})`);
+            }
+
+            if (mismatches.length > 0) {
+                return `Nie można zaakceptować wyniku – liczba bramek nie zgadza się ze zdarzeniami „Bramka” w protokole dla: ${mismatches.join('; ')}. Dodaj lub usuń zdarzenia „Bramka” albo popraw wynik.`;
+            }
+
+            return '';
+        };
+
+        const syncValidationState = () => {
+            const msg = getValidationError();
+            if (msg !== '') {
+                errorBox.textContent = msg;
+                errorBox.hidden = false;
+            } else {
+                errorBox.textContent = '';
+                errorBox.hidden = true;
+            }
+            return msg;
+        };
+
+        homeInput.addEventListener('input', syncValidationState);
+        awayInput.addEventListener('input', syncValidationState);
+
+        form.addEventListener('submit', (event) => {
+            const msg = syncValidationState();
+            if (msg !== '') {
+                event.preventDefault();
+                errorBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
         });
     });
 });

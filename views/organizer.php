@@ -8,6 +8,9 @@
 /** @var User[] $referees */
 /** @var array $leagueReferees */
 /** @var User[] $availableUsers */
+/** @var User[] $activeUsers */
+/** @var array<int, Team> $coachTeamMap */
+/** @var array<int, string> $coachRestrictionMap */
 /** @var UserSubscription|null $activeSubscription */
 /** @var int $ownedLeaguesCount */
 /** @var bool $canCreateLeague */
@@ -436,7 +439,34 @@ $defaultStartDate = date('Y-m-d\T18:00', strtotime('next saturday'));
                                 <?php foreach ($teams as $t): ?>
                                     <tr>
                                         <td><strong><?= e($t->name) ?></strong></td>
-                                        <td><?= e($t->coachName ?? 'Brak') ?></td>
+                                        <td>
+                                            <form method="post" action="index.php?page=organizer" class="inline-form" style="gap: 6px;">
+                                                <?= CsrfService::inputField() ?>
+                                                <input type="hidden" name="organizer_action" value="update_team_coach">
+                                                <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
+                                                <input type="hidden" name="team_id" value="<?= $t->id ?>">
+                                                <select name="coach_id" data-picker-title="Wybierz trenera dla: <?= e($t->name) ?>" style="min-width: 170px;">
+                                                    <option value="">Brak trenera</option>
+                                                    <?php foreach ($activeUsers ?? [] as $u): ?>
+                                                        <?php
+                                                        $occupiedTeam = $coachTeamMap[$u->id] ?? null;
+                                                        $isOtherTeamCoach = $occupiedTeam !== null && $occupiedTeam->id !== $t->id;
+                                                        $roleRestriction = ($t->coachId !== $u->id) ? ($coachRestrictionMap[$u->id] ?? null) : null;
+                                                        $isDisabled = $isOtherTeamCoach || $roleRestriction !== null;
+                                                        $suffix = $isOtherTeamCoach
+                                                            ? ' (trenuje: ' . $occupiedTeam->name . ')'
+                                                            : ($roleRestriction !== null ? ' (' . $roleRestriction . ')' : '');
+                                                        ?>
+                                                        <option value="<?= $u->id ?>"
+                                                                <?= $t->coachId === $u->id ? 'selected' : '' ?>
+                                                                <?= $isDisabled ? 'disabled' : '' ?>>
+                                                            <?= e($u->getFullName()) ?><?= e($suffix) ?>
+                                                        </option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <button type="submit" class="btn btn-outline btn-sm">Zapisz</button>
+                                            </form>
+                                        </td>
                                         <td>
                                             <?php if ($t->isApproved): ?>
                                                 <span class="status-pill status-active">Zatwierdzona</span>

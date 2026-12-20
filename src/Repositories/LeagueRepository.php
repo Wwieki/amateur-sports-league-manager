@@ -145,6 +145,16 @@ class LeagueRepository
     }
 
     /**
+     * @return int[]
+     */
+    public function findAllOrganizerUserIds(): array
+    {
+        $rows = $this->db->query('SELECT DISTINCT organizer_id FROM leagues')->fetchAll(PDO::FETCH_COLUMN);
+
+        return array_map('intval', $rows);
+    }
+
+    /**
      * @return League[]
      */
     public function search(string $query): array

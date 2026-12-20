@@ -6,6 +6,11 @@
 /** @var Player|null $editPlayer */
 /** @var User|null $currentUser */
 /** @var bool $isLeagueManager */
+/** @var Team|null $userCoachedTeam */
+/** @var User[] $activeUsers */
+/** @var array<int, Team> $coachTeamMap */
+/** @var array<int, string> $coachRestrictionMap */
+/** @var string|null $teamRegistrationRestriction */
 
 $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeagueManager || $activeLeague->status !== 'finished');
 ?>
@@ -41,18 +46,51 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
         <div class="grid-two-col">
             <div class="card">
                 <h2>Zgłoś Nową Drużynę</h2>
-                <form method="post" action="index.php?page=teams" class="form-stack">
-                    <?= CsrfService::inputField() ?>
-                    <input type="hidden" name="team_action" value="create_team">
-                    <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
-
-                    <div class="form-group">
-                        <label for="team_name">Nazwa drużyny</label>
-                        <input type="text" id="team_name" name="team_name" placeholder="np. KS Nowogród" required>
+                <?php if (!empty($teamRegistrationRestriction)): ?>
+                    <div class="alert alert-info" style="margin-bottom: 0;">
+                        <?= e($teamRegistrationRestriction) ?>
                     </div>
+                <?php elseif (!$isLeagueManager && isset($userCoachedTeam) && $userCoachedTeam !== null): ?>
+                    <div class="alert alert-info" style="margin-bottom: 0;">
+                        Prowadzisz już drużynę <strong><?= e($userCoachedTeam->name) ?></strong> w tej lidze.
+                        Ten sam trener nie może trenować więcej niż jednej drużyny w tej samej lidze.
+                    </div>
+                <?php else: ?>
+                    <form method="post" action="index.php?page=teams" class="form-stack">
+                        <?= CsrfService::inputField() ?>
+                        <input type="hidden" name="team_action" value="create_team">
+                        <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
 
-                    <button type="submit" class="btn btn-primary">Zgłoś drużynę do ligi</button>
-                </form>
+                        <div class="form-group">
+                            <label for="team_name">Nazwa drużyny</label>
+                            <input type="text" id="team_name" name="team_name" placeholder="np. KS Nowogród" required>
+                        </div>
+
+                        <?php if ($isLeagueManager): ?>
+                            <div class="form-group">
+                                <label for="team_coach_id">Trener drużyny</label>
+                                <select id="team_coach_id" name="coach_id" data-picker-title="Wybierz trenera drużyny">
+                                    <option value="">Brak przypisanego trenera</option>
+                                    <?php foreach ($activeUsers ?? [] as $u): ?>
+                                        <?php
+                                        $occupiedTeam = $coachTeamMap[$u->id] ?? null;
+                                        $roleRestriction = $coachRestrictionMap[$u->id] ?? null;
+                                        $isDisabled = $occupiedTeam !== null || $roleRestriction !== null;
+                                        $suffix = $occupiedTeam !== null
+                                            ? ' — trenuje: ' . $occupiedTeam->name
+                                            : ($roleRestriction !== null ? ' — ' . $roleRestriction : '');
+                                        ?>
+                                        <option value="<?= $u->id ?>" <?= $isDisabled ? 'disabled' : '' ?>>
+                                            <?= e($u->getFullName()) ?> (<?= e($u->email) ?>)<?= e($suffix) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        <?php endif; ?>
+
+                        <button type="submit" class="btn btn-primary">Zgłoś drużynę do ligi</button>
+                    </form>
+                <?php endif; ?>
             </div>
 
             <div class="card">
@@ -94,7 +132,11 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
                 <?php else: ?>
                     <h2>Dodaj Zawodnika do Kadry</h2>
                     <?php if (count($manageableTeams) === 0): ?>
-                        <p class="muted">Nie zarządzasz jeszcze żadną drużyną w tej lidze. Zgłoś swój zespół obok.</p>
+                        <?php if (!empty($teamRegistrationRestriction)): ?>
+                            <p class="muted">Jako sędzia lub organizator nie prowadzisz własnej drużyny.</p>
+                        <?php else: ?>
+                            <p class="muted">Nie zarządzasz jeszcze żadną drużyną w tej lidze. Zgłoś swój zespół obok.</p>
+                        <?php endif; ?>
                     <?php else: ?>
                         <form method="post" action="index.php?page=teams" class="form-stack">
                             <?= CsrfService::inputField() ?>

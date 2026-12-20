@@ -234,5 +234,106 @@ class SchemaMigrationService
                 ");
             }
         }
+
+        self::ensureUniqueCoachPerLeague($pdo);
+    }
+
+    private static function ensureUniqueCoachPerLeague(PDO $pdo): void
+    {
+        $hasUniqueLeagueCoach = (bool) $pdo->query("SHOW INDEX FROM teams WHERE Key_name = 'uq_teams_league_coach'")->fetch();
+        if ($hasUniqueLeagueCoach) {
+            return;
+        }
+
+        $duplicates = $pdo->query('
+            SELECT league_id, coach_id
+            FROM teams
+            WHERE coach_id IS NOT NULL
+            GROUP BY league_id, coach_id
+            HAVING COUNT(*) > 1
+        ')->fetchAll();
+
+        if (count($duplicates) > 0) {
+            $demoCoaches = [
+                ['email' => 'trener4@liga.local', 'first' => 'Tomasz', 'last' => 'Grabowski'],
+                ['email' => 'trener5@liga.local', 'first' => 'Kamil', 'last' => 'Kowalczyk'],
+                ['email' => 'trener6@liga.local', 'first' => 'Łukasz', 'last' => 'Dąbrowski'],
+                ['email' => 'trener7@liga.local', 'first' => 'Mateusz', 'last' => 'Jankowski'],
+            ];
+            $demoHash = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+
+            $checkUserStmt = $pdo->prepare('SELECT id FROM users WHERE email = :email LIMIT 1');
+            $insertUserStmt = $pdo->prepare(
+                'INSERT INTO users (email, password_hash, first_name, last_name, full_name, role, is_active)
+                 VALUES (:email, :password_hash, :first_name, :last_name, :full_name, \'user\', 1)'
+            );
+
+            foreach ($demoCoaches as $dc) {
+                $checkUserStmt->execute(['email' => $dc['email']]);
+                if (!$checkUserStmt->fetch()) {
+                    $insertUserStmt->execute([
+                        'email' => $dc['email'],
+                        'password_hash' => $demoHash,
+                        'first_name' => $dc['first'],
+                        'last_name' => $dc['last'],
+                        'full_name' => $dc['first'] . ' ' . $dc['last'],
+                    ]);
+                }
+            }
+
+            $teamsByPairStmt = $pdo->prepare(
+                'SELECT id FROM teams WHERE league_id = :league_id AND coach_id = :coach_id ORDER BY id ASC'
+            );
+            $findCandidateStmt = $pdo->prepare(
+                'SELECT u.id
+                 FROM users u
+                 INNER JOIN leagues l ON l.id = :league_id_join
+                 WHERE u.is_active = 1
+                   AND u.role <> \'admin\'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM teams t
+                       WHERE t.league_id = :league_id_team AND t.coach_id = u.id
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM league_referees lr
+                       WHERE lr.league_id = :league_id_ref AND lr.user_id = u.id
+                   )
+                 ORDER BY
+                   CASE WHEN u.email LIKE \'trener%@liga.local\' THEN 0 ELSE 1 END,
+                   CASE WHEN u.id = l.organizer_id THEN 1 ELSE 0 END,
+                   u.id ASC
+                 LIMIT 1'
+            );
+            $updateCoachStmt = $pdo->prepare('UPDATE teams SET coach_id = :coach_id WHERE id = :id');
+
+            foreach ($duplicates as $dup) {
+                $leagueId = (int) $dup['league_id'];
+                $coachId = (int) $dup['coach_id'];
+
+                $teamsByPairStmt->execute([
+                    'league_id' => $leagueId,
+                    'coach_id' => $coachId,
+                ]);
+                $teamIds = $teamsByPairStmt->fetchAll(PDO::FETCH_COLUMN);
+
+                // Keep the first team with the existing coach; reassign subsequent teams.
+                for ($i = 1, $len = count($teamIds); $i < $len; $i++) {
+                    $teamId = (int) $teamIds[$i];
+                    $findCandidateStmt->execute([
+                        'league_id_join' => $leagueId,
+                        'league_id_team' => $leagueId,
+                        'league_id_ref' => $leagueId,
+                    ]);
+                    $candidateId = $findCandidateStmt->fetchColumn();
+
+                    $updateCoachStmt->execute([
+                        'coach_id' => $candidateId !== false ? (int) $candidateId : null,
+                        'id' => $teamId,
+                    ]);
+                }
+            }
+        }
+
+        $pdo->exec('ALTER TABLE teams ADD UNIQUE KEY uq_teams_league_coach (league_id, coach_id)');
     }
 }

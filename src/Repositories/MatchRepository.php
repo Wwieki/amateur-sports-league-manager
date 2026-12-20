@@ -228,17 +228,68 @@ class MatchRepository
         ]);
     }
 
+    public function syncScoreFromEvents(int $matchId, int $homeScore, int $awayScore): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE matches
+             SET home_score = :home_score,
+                 away_score = :away_score,
+                 protocol_status = CASE WHEN protocol_status = \'verified\' THEN \'submitted\' ELSE protocol_status END,
+                 verified_by_home = CASE WHEN status = \'finished\' THEN 0 ELSE verified_by_home END,
+                 verified_by_away = CASE WHEN status = \'finished\' THEN 0 ELSE verified_by_away END
+             WHERE id = :id'
+        );
+        $stmt->execute([
+            'home_score' => $homeScore,
+            'away_score' => $awayScore,
+            'id' => $matchId,
+        ]);
+    }
+
+    /**
+     * @return array{home: int, away: int}
+     */
+    public function getGoalCountsByMatchId(int $matchId, int $homeTeamId, int $awayTeamId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT
+                COALESCE(SUM(CASE WHEN p.team_id = :home_team_id THEN 1 ELSE 0 END), 0) AS home_goals,
+                COALESCE(SUM(CASE WHEN p.team_id = :away_team_id THEN 1 ELSE 0 END), 0) AS away_goals
+             FROM match_events me
+             INNER JOIN players p ON me.player_id = p.id
+             WHERE me.match_id = :match_id
+               AND me.event_type = \'goal\''
+        );
+        $stmt->execute([
+            'home_team_id' => $homeTeamId,
+            'away_team_id' => $awayTeamId,
+            'match_id' => $matchId,
+        ]);
+        $row = $stmt->fetch();
+
+        return [
+            'home' => (int) ($row['home_goals'] ?? 0),
+            'away' => (int) ($row['away_goals'] ?? 0),
+        ];
+    }
+
     public function verifyProtocolByCoach(int $matchId, string $side): void
     {
         if ($side === 'home') {
             $sql = 'UPDATE matches
                     SET verified_by_home = 1,
-                        protocol_status = CASE WHEN protocol_status = \'submitted\' THEN \'verified\' ELSE protocol_status END
+                        protocol_status = CASE
+                            WHEN protocol_status = \'submitted\' AND verified_by_away = 1 THEN \'verified\'
+                            ELSE protocol_status
+                        END
                     WHERE id = :id';
         } else {
             $sql = 'UPDATE matches
                     SET verified_by_away = 1,
-                        protocol_status = CASE WHEN protocol_status = \'submitted\' THEN \'verified\' ELSE protocol_status END
+                        protocol_status = CASE
+                            WHEN protocol_status = \'submitted\' AND verified_by_home = 1 THEN \'verified\'
+                            ELSE protocol_status
+                        END
                     WHERE id = :id';
         }
 
@@ -310,6 +361,23 @@ class MatchRepository
         return $row ? new MatchEvent($row) : null;
     }
 
+    public function updateEvent(int $eventId, int $playerId, string $eventType, ?int $minute = null): void
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE match_events
+             SET player_id = :player_id,
+                 event_type = :event_type,
+                 minute = :minute
+             WHERE id = :id'
+        );
+        $stmt->execute([
+            'player_id' => $playerId,
+            'event_type' => $eventType,
+            'minute' => $minute,
+            'id' => $eventId,
+        ]);
+    }
+
     public function deleteEvent(int $eventId): void
     {
         $stmt = $this->db->prepare('DELETE FROM match_events WHERE id = :id');
@@ -322,7 +390,7 @@ class MatchRepository
     public function getEventsByMatchId(int $matchId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT me.*, CONCAT(p.first_name, \' \', p.last_name) AS player_name, t.name AS team_name
+            'SELECT me.*, CONCAT(p.first_name, \' \', p.last_name) AS player_name, t.name AS team_name, p.team_id AS team_id
              FROM match_events me
              INNER JOIN players p ON me.player_id = p.id
              INNER JOIN teams t ON p.team_id = t.id

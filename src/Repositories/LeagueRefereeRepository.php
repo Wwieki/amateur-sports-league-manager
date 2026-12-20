@@ -86,6 +86,24 @@ class LeagueRefereeRepository
         return (bool) $stmt->fetchColumn();
     }
 
+    public function isRefereeInAnyLeague(int $userId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM league_referees WHERE user_id = :user_id LIMIT 1');
+        $stmt->execute(['user_id' => $userId]);
+
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /**
+     * @return int[]
+     */
+    public function findAllRefereeUserIds(): array
+    {
+        $rows = $this->db->query('SELECT DISTINCT user_id FROM league_referees')->fetchAll(PDO::FETCH_COLUMN);
+
+        return array_map('intval', $rows);
+    }
+
     public function countByLeagueId(int $leagueId): int
     {
         $stmt = $this->db->prepare('SELECT COUNT(*) FROM league_referees WHERE league_id = :league_id');
