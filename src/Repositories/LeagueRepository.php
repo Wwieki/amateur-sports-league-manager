@@ -43,11 +43,12 @@ class LeagueRepository
         int $pointsDraw,
         int $pointsLoss,
         ?string $rules = null,
-        ?string $iconPath = null
+        ?string $iconPath = null,
+        bool $isPrivate = false
     ): int {
         $stmt = $this->db->prepare(
-            'INSERT INTO leagues (organizer_id, name, discipline, season, points_win, points_draw, points_loss, rules, status, icon_path)
-             VALUES (:organizer_id, :name, :discipline, :season, :points_win, :points_draw, :points_loss, :rules, :status, :icon_path)'
+            'INSERT INTO leagues (organizer_id, name, discipline, season, points_win, points_draw, points_loss, rules, status, is_private, icon_path)
+             VALUES (:organizer_id, :name, :discipline, :season, :points_win, :points_draw, :points_loss, :rules, :status, :is_private, :icon_path)'
         );
         $stmt->execute([
             'organizer_id' => $organizerId,
@@ -59,6 +60,7 @@ class LeagueRepository
             'points_loss' => $pointsLoss,
             'rules' => $rules,
             'status' => 'registration',
+            'is_private' => $isPrivate ? 1 : 0,
             'icon_path' => $iconPath,
         ]);
 
@@ -75,7 +77,8 @@ class LeagueRepository
         int $pointsLoss,
         ?string $rules,
         string $status,
-        ?string $iconPath = null
+        ?string $iconPath = null,
+        bool $isPrivate = false
     ): void {
         $stmt = $this->db->prepare(
             'UPDATE leagues
@@ -87,6 +90,7 @@ class LeagueRepository
                  points_loss = :points_loss,
                  rules = :rules,
                  status = :status,
+                 is_private = :is_private,
                  icon_path = :icon_path
              WHERE id = :id'
         );
@@ -99,6 +103,7 @@ class LeagueRepository
             'points_loss' => $pointsLoss,
             'rules' => $rules,
             'status' => $status,
+            'is_private' => $isPrivate ? 1 : 0,
             'icon_path' => $iconPath,
             'id' => $id,
         ]);
@@ -173,6 +178,140 @@ class LeagueRepository
              ORDER BY id DESC'
         );
         $stmt->execute([
+            'q1' => $like,
+            'q2' => $like,
+            'q3' => $like,
+        ]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new League($row), $rows);
+    }
+
+    public function canUserViewLeague(League $league, ?User $user): bool
+    {
+        if (!$league->isPrivate) {
+            return true;
+        }
+        if ($user === null) {
+            return false;
+        }
+        if ($user->isAdmin() || $league->organizerId === $user->id) {
+            return true;
+        }
+
+        $stmt = $this->db->prepare(
+            'SELECT 1
+             FROM leagues l
+             WHERE l.id = :league_id
+               AND (
+                   EXISTS (SELECT 1 FROM league_referees lr WHERE lr.league_id = l.id AND lr.user_id = :u1)
+                   OR EXISTS (SELECT 1 FROM league_coaches lc WHERE lc.league_id = l.id AND lc.user_id = :u2)
+                   OR EXISTS (SELECT 1 FROM teams t WHERE t.league_id = l.id AND t.coach_id = :u3)
+               )
+             LIMIT 1'
+        );
+        $stmt->execute([
+            'league_id' => $league->id,
+            'u1' => $user->id,
+            'u2' => $user->id,
+            'u3' => $user->id,
+        ]);
+
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /**
+     * @return League[]
+     */
+    public function findVisibleForUser(?User $user): array
+    {
+        if ($user !== null && $user->isAdmin()) {
+            return $this->findAll();
+        }
+
+        if ($user === null) {
+            $stmt = $this->db->query(
+                "SELECT * FROM leagues
+                 WHERE is_private = 0
+                 ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'registration' THEN 1 ELSE 2 END, id DESC"
+            );
+            $rows = $stmt->fetchAll();
+
+            return array_map(fn(array $row) => new League($row), $rows);
+        }
+
+        $stmt = $this->db->prepare(
+            "SELECT DISTINCT l.*
+             FROM leagues l
+             WHERE l.is_private = 0
+                OR l.organizer_id = :u1
+                OR EXISTS (SELECT 1 FROM league_referees lr WHERE lr.league_id = l.id AND lr.user_id = :u2)
+                OR EXISTS (SELECT 1 FROM league_coaches lc WHERE lc.league_id = l.id AND lc.user_id = :u3)
+                OR EXISTS (SELECT 1 FROM teams t WHERE t.league_id = l.id AND t.coach_id = :u4)
+             ORDER BY CASE l.status WHEN 'active' THEN 0 WHEN 'registration' THEN 1 ELSE 2 END, l.id DESC"
+        );
+        $stmt->execute([
+            'u1' => $user->id,
+            'u2' => $user->id,
+            'u3' => $user->id,
+            'u4' => $user->id,
+        ]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new League($row), $rows);
+    }
+
+    /**
+     * @return League[]
+     */
+    public function searchVisibleForUser(string $query, ?User $user): array
+    {
+        $q = trim($query);
+        if ($q === '') {
+            return $this->findVisibleForUser($user);
+        }
+
+        $like = '%' . mb_strtolower($q) . '%';
+
+        if ($user !== null && $user->isAdmin()) {
+            return $this->search($q);
+        }
+
+        if ($user === null) {
+            $stmt = $this->db->prepare(
+                'SELECT * FROM leagues
+                 WHERE is_private = 0
+                   AND (LOWER(name) LIKE :q1 OR LOWER(discipline) LIKE :q2 OR LOWER(season) LIKE :q3)
+                 ORDER BY id DESC'
+            );
+            $stmt->execute([
+                'q1' => $like,
+                'q2' => $like,
+                'q3' => $like,
+            ]);
+            $rows = $stmt->fetchAll();
+
+            return array_map(fn(array $row) => new League($row), $rows);
+        }
+
+        $stmt = $this->db->prepare(
+            'SELECT DISTINCT l.*
+             FROM leagues l
+             WHERE (
+                    l.is_private = 0
+                    OR l.organizer_id = :u1
+                    OR EXISTS (SELECT 1 FROM league_referees lr WHERE lr.league_id = l.id AND lr.user_id = :u2)
+                    OR EXISTS (SELECT 1 FROM league_coaches lc WHERE lc.league_id = l.id AND lc.user_id = :u3)
+                    OR EXISTS (SELECT 1 FROM teams t WHERE t.league_id = l.id AND t.coach_id = :u4)
+                   )
+               AND (LOWER(l.name) LIKE :q1 OR LOWER(l.discipline) LIKE :q2 OR LOWER(l.season) LIKE :q3)
+             ORDER BY l.id DESC'
+        );
+        $stmt->execute([
+            'u1' => $user->id,
+            'u2' => $user->id,
+            'u3' => $user->id,
+            'u4' => $user->id,
             'q1' => $like,
             'q2' => $like,
             'q3' => $like,

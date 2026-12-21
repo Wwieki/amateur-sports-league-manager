@@ -24,7 +24,12 @@ $hasCreateAction = !empty($showCreateLeagueAction);
                 <div class="league-picker-trigger-text">
                     <span class="league-picker-label"><?= e($pickerLabel) ?></span>
                     <strong><?= e($activeLeague->name) ?></strong>
-                    <small><?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?></small>
+                    <small>
+                        <?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?>
+                        <?php if ($activeLeague->isPrivate): ?>
+                            &bull; Prywatna
+                        <?php endif; ?>
+                    </small>
                 </div>
             <?php else: ?>
                 <div class="league-picker-trigger-text">
@@ -90,6 +95,9 @@ $hasCreateAction = !empty($showCreateLeagueAction);
                                     </div>
                                 </div>
                                 <div class="picker-option-right">
+                                    <?php if ($league->isPrivate): ?>
+                                        <span class="status-pill status-private">Prywatna</span>
+                                    <?php endif; ?>
                                     <span class="status-pill status-<?= e($league->status) ?>"><?= e($league->getStatusLabel()) ?></span>
                                     <?php if ($isActive): ?>
                                         <span class="picker-check" aria-hidden="true">&#10003;</span>

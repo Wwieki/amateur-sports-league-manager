@@ -58,13 +58,17 @@ class TeamController
      */
     public function getTeamsPageData(?int $selectedLeagueId, ?int $editPlayerId = null, ?string $leagueSearch = null): array
     {
-        $leagues = $this->leagueRepository->findAll();
+        $currentUser = $this->authService->getCurrentUser();
+        $leagues = $this->leagueRepository->findVisibleForUser($currentUser);
         $activeLeague = null;
 
         if ($selectedLeagueId !== null) {
-            $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+            $candidate = $this->leagueRepository->findById($selectedLeagueId);
+            if ($candidate !== null && $this->leagueRepository->canUserViewLeague($candidate, $currentUser)) {
+                $activeLeague = $candidate;
+            }
         } elseif ($leagueSearch !== null && trim($leagueSearch) !== '') {
-            $matched = $this->leagueRepository->search($leagueSearch);
+            $matched = $this->leagueRepository->searchVisibleForUser($leagueSearch, $currentUser);
             if (count($matched) > 0) {
                 $activeLeague = $matched[0];
             }
@@ -74,7 +78,6 @@ class TeamController
             $activeLeague = $leagues[0];
         }
 
-        $currentUser = $this->authService->getCurrentUser();
         $isLeagueManager = $currentUser !== null
             && $activeLeague !== null
             && ($currentUser->isAdmin() || $activeLeague->organizerId === $currentUser->id);
@@ -184,6 +187,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager) {
                 $restriction = $this->getTeamRegistrationRestriction($currentUser);
                 if ($restriction !== null) {
@@ -287,6 +295,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz edytować wyłącznie własną drużynę.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);
@@ -311,6 +324,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager) {
                 $_SESSION['flash_error'] = 'Brak uprawnień do akceptacji tej drużyny.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);
@@ -342,6 +360,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz usunąć wyłącznie własną drużynę.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);
@@ -370,6 +393,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz dodawać zawodników wyłącznie do własnej drużyny.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);
@@ -408,6 +436,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz edytować zawodników wyłącznie we własnej drużynie.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);
@@ -441,6 +474,11 @@ class TeamController
             }
 
             $isLeagueManager = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
+            if ($league->isPrivate && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+                $_SESSION['flash_error'] = 'Brak dostępu do tej prywatnej ligi.';
+                header('Location: index.php?page=teams');
+                exit;
+            }
             if (!$isLeagueManager && $team->coachId !== $currentUser->id) {
                 $_SESSION['flash_error'] = 'Możesz usuwać zawodników wyłącznie z własnej drużyny.';
                 header('Location: index.php?page=teams&league_id=' . $league->id);

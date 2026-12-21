@@ -110,6 +110,7 @@ function createInMemoryDb(): PDO
             points_loss INTEGER NOT NULL DEFAULT 0,
             rules TEXT NULL,
             status TEXT NOT NULL DEFAULT \'registration\',
+            is_private INTEGER NOT NULL DEFAULT 0,
             icon_path TEXT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (organizer_id) REFERENCES users(id) ON DELETE RESTRICT
@@ -767,5 +768,64 @@ assertEquals(null, $teamRepo->findById($tempTeamId)->coachId, 'Removing coach fr
 
 $passed++;
 echo "[PASS] LeagueCoachRepository & NotificationRepository invitations/dismissal flow\n";
+
+// 20. Private leagues visibility & access isolation
+$privateLeagueId = $leagueRepo->create(
+    $orgId,
+    'Prywatna Liga Zamknięta',
+    'Piłka nożna',
+    'Wiosna 2027',
+    3,
+    1,
+    0,
+    null,
+    null,
+    true
+);
+$privateLeague = $leagueRepo->findById($privateLeagueId);
+assertTrue($privateLeague !== null && $privateLeague->isPrivate === true, 'Created league should be marked private');
+
+$regOutsider = $authService->register('outsider@test.pl', 'Secret123', 'Jan', 'Zewnętrzny', 'Secret123');
+assertTrue($regOutsider['success'], 'Outsider user registration should succeed');
+$outsiderUser = $regOutsider['user'];
+
+$adminId = $userRepo->create('admin_priv@test.pl', PasswordService::hash('Secret123'), 'Admin', 'Test', 'admin');
+$adminUser = $userRepo->findById($adminId);
+
+$guestVisibleIds = array_map(static fn(League $l): int => $l->id, $leagueRepo->findVisibleForUser(null));
+assertTrue(!in_array($privateLeagueId, $guestVisibleIds, true), 'Guest must not see private league in findVisibleForUser');
+assertTrue(!$leagueRepo->canUserViewLeague($privateLeague, null), 'Guest must fail canUserViewLeague on private league');
+assertEquals(0, count($leagueRepo->searchVisibleForUser('Zamknięta', null)), 'Guest must not find private league via search');
+
+$outsiderVisibleIds = array_map(static fn(League $l): int => $l->id, $leagueRepo->findVisibleForUser($outsiderUser));
+assertTrue(!in_array($privateLeagueId, $outsiderVisibleIds, true), 'Unrelated user must not see private league');
+assertTrue(!$leagueRepo->canUserViewLeague($privateLeague, $outsiderUser), 'Unrelated user must fail canUserViewLeague');
+
+$orgVisibleIds = array_map(static fn(League $l): int => $l->id, $leagueRepo->findVisibleForUser($orgUser));
+assertTrue(in_array($privateLeagueId, $orgVisibleIds, true), 'Organizer must see their own private league');
+assertTrue($leagueRepo->canUserViewLeague($privateLeague, $orgUser), 'Organizer must pass canUserViewLeague');
+
+$adminVisibleIds = array_map(static fn(League $l): int => $l->id, $leagueRepo->findVisibleForUser($adminUser));
+assertTrue(in_array($privateLeagueId, $adminVisibleIds, true), 'Admin must see private league');
+assertTrue($leagueRepo->canUserViewLeague($privateLeague, $adminUser), 'Admin must pass canUserViewLeague');
+
+// Assigned referee and assigned coach gain access, and lose it when removed
+$leagueRefereeRepo->assign($privateLeagueId, $outsiderUser->id, $orgId);
+assertTrue($leagueRepo->canUserViewLeague($privateLeague, $outsiderUser), 'Assigned referee must see private league');
+$leagueRefereeRepo->remove($privateLeagueId, $outsiderUser->id);
+assertTrue(!$leagueRepo->canUserViewLeague($privateLeague, $outsiderUser), 'Removed referee must lose private league access');
+
+$leagueCoachRepo->assign($privateLeagueId, $outsiderUser->id, $orgId);
+assertTrue($leagueRepo->canUserViewLeague($privateLeague, $outsiderUser), 'Assigned coach must see private league');
+$leagueCoachRepo->remove($privateLeagueId, $outsiderUser->id);
+assertTrue(!$leagueRepo->canUserViewLeague($privateLeague, $outsiderUser), 'Removed coach must lose private league access');
+
+// Switching back to public makes it visible to guests
+$leagueRepo->update($privateLeagueId, 'Prywatna Liga Zamknięta', 'Piłka nożna', 'Wiosna 2027', 3, 1, 0, null, 'active', null, false);
+$publicAgain = $leagueRepo->findById($privateLeagueId);
+assertTrue($publicAgain !== null && !$publicAgain->isPrivate && $leagueRepo->canUserViewLeague($publicAgain, null), 'League switched to public should be visible to guests');
+
+$passed++;
+echo "[PASS] Private leagues visibility & access isolation\n";
 
 echo "\nAll {$passed} test suites passed.\n";

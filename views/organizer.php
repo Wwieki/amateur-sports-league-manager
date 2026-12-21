@@ -174,6 +174,16 @@ $defaultStartDate = date('Y-m-d\T18:00', strtotime('next saturday'));
                     </div>
 
                     <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="is_private" value="1" <?= $editLeague->isPrivate ? 'checked' : '' ?>>
+                            <span>
+                                <strong>Liga prywatna</strong><br>
+                                <small class="muted">Widoczna wyłącznie dla organizatora, przypisanych sędziów, trenerów oraz administratorów.</small>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="form-group">
                         <label for="edit_league_icon">Ikona ligi (PNG, maks. 2 MB)</label>
                         <div class="icon-upload-box">
                             <div class="icon-upload-preview" id="edit_icon_preview">
@@ -213,6 +223,9 @@ $defaultStartDate = date('Y-m-d\T18:00', strtotime('next saturday'));
                             <p class="muted" style="font-size: 0.86rem;">
                                 <?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?>
                                 &bull; <span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span>
+                                <?php if ($activeLeague->isPrivate): ?>
+                                    <span class="status-pill status-private">Prywatna</span>
+                                <?php endif; ?>
                                 &bull; Wygrana: <strong><?= $activeLeague->pointsWin ?> pkt</strong>
                                 | Remis: <strong><?= $activeLeague->pointsDraw ?> pkt</strong>
                                 | Porażka: <strong><?= $activeLeague->pointsLoss ?> pkt</strong>
@@ -760,6 +773,16 @@ $defaultStartDate = date('Y-m-d\T18:00', strtotime('next saturday'));
                     <div class="form-group">
                         <label for="create_rules">Regulamin rozgrywek (opcjonalnie)</label>
                         <textarea id="create_rules" name="rules" rows="3" placeholder="Zasady gry, czas trwania meczu, wymogi sprzętowe..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="is_private" value="1">
+                            <span>
+                                <strong>Liga prywatna</strong><br>
+                                <small class="muted">Widoczna wyłącznie dla organizatora, przypisanych sędziów, trenerów oraz administratorów.</small>
+                            </span>
+                        </label>
                     </div>
 
                     <div class="inline-form">

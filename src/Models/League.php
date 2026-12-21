@@ -28,6 +28,7 @@ class League
     public int $pointsLoss;
     public ?string $rules;
     public string $status;
+    public bool $isPrivate;
     public ?string $iconPath;
     public string $createdAt;
 
@@ -43,6 +44,7 @@ class League
         $this->pointsLoss = (int) ($data['points_loss'] ?? 0);
         $this->rules = isset($data['rules']) ? (string) $data['rules'] : null;
         $this->status = (string) ($data['status'] ?? 'registration');
+        $this->isPrivate = (bool) ($data['is_private'] ?? false);
         $rawIcon = isset($data['icon_path']) ? trim((string) $data['icon_path']) : '';
         $this->iconPath = $rawIcon !== '' ? $rawIcon : null;
         $this->createdAt = (string) ($data['created_at'] ?? '');

@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS leagues (
     points_loss INT NOT NULL DEFAULT 0,
     rules TEXT NULL,
     status ENUM('registration', 'active', 'finished') NOT NULL DEFAULT 'registration',
+    is_private TINYINT(1) NOT NULL DEFAULT 0,
     icon_path VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_leagues_organizer FOREIGN KEY (organizer_id) REFERENCES users(id) ON DELETE RESTRICT

@@ -238,6 +238,15 @@ class SchemaMigrationService
         self::ensureUniqueCoachPerLeague($pdo);
         self::ensureProtocolAuditColumns($pdo);
         self::ensureCoachesAndNotificationsTables($pdo);
+        self::ensurePrivateLeagueColumn($pdo);
+    }
+
+    private static function ensurePrivateLeagueColumn(PDO $pdo): void
+    {
+        $hasCol = (bool) $pdo->query("SHOW COLUMNS FROM leagues LIKE 'is_private'")->fetch();
+        if (!$hasCol) {
+            $pdo->exec('ALTER TABLE leagues ADD COLUMN is_private TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+        }
     }
 
     private static function ensureCoachesAndNotificationsTables(PDO $pdo): void

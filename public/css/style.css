@@ -2550,3 +2550,26 @@ select.sr-only-select,
 .organizer-cta-card h2 {
     margin-bottom: 4px;
 }
+
+.status-private {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #f8fafc;
+    font-weight: 400;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: auto;
+    margin-top: 3px;
+    flex-shrink: 0;
+}

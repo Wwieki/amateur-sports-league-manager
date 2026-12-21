@@ -53,13 +53,17 @@ class LeagueController
         ?string $leagueSearch = null,
         ?string $weekFilter = null
     ): array {
-        $leagues = $this->leagueRepository->findAll();
+        $currentUser = $this->authService->getCurrentUser();
+        $leagues = $this->leagueRepository->findVisibleForUser($currentUser);
         $activeLeague = null;
 
         if ($selectedLeagueId !== null) {
-            $activeLeague = $this->leagueRepository->findById($selectedLeagueId);
+            $candidate = $this->leagueRepository->findById($selectedLeagueId);
+            if ($candidate !== null && $this->leagueRepository->canUserViewLeague($candidate, $currentUser)) {
+                $activeLeague = $candidate;
+            }
         } elseif ($leagueSearch !== null && trim($leagueSearch) !== '') {
-            $matched = $this->leagueRepository->search($leagueSearch);
+            $matched = $this->leagueRepository->searchVisibleForUser($leagueSearch, $currentUser);
             if (count($matched) > 0) {
                 $activeLeague = $matched[0];
             }
@@ -178,8 +182,16 @@ class LeagueController
      */
     public function getMatchDetailData(int $matchId): array
     {
+        $currentUser = $this->authService->getCurrentUser();
         $match = $matchId > 0 ? $this->matchRepository->findById($matchId) : null;
         $league = $match !== null ? $this->leagueRepository->findById($match->leagueId) : null;
+        if ($league !== null && !$this->leagueRepository->canUserViewLeague($league, $currentUser)) {
+            return [
+                'match' => null,
+                'league' => null,
+                'events' => [],
+            ];
+        }
         $events = $match !== null ? $this->matchRepository->getEventsByMatchId($match->id) : [];
 
         return [
@@ -400,6 +412,7 @@ class LeagueController
             $pointsDraw = (int) ($_POST['points_draw'] ?? 1);
             $pointsLoss = (int) ($_POST['points_loss'] ?? 0);
             $rules = trim((string) ($_POST['rules'] ?? ''));
+            $isPrivate = (($_POST['is_private'] ?? '') === '1');
 
             if ($name === '' || $season === '') {
                 $_SESSION['flash_error'] = 'Nazwa ligi i sezon są wymagane.';
@@ -428,7 +441,8 @@ class LeagueController
                 $pointsDraw,
                 $pointsLoss,
                 $rules !== '' ? $rules : null,
-                $iconPath
+                $iconPath,
+                $isPrivate
             );
 
             $_SESSION['flash_success'] = 'Utworzono nowe rozgrywki: ' . $name . '.';
@@ -456,6 +470,7 @@ class LeagueController
             $pointsLoss = (int) ($_POST['points_loss'] ?? 0);
             $rules = trim((string) ($_POST['rules'] ?? ''));
             $status = (string) ($_POST['status'] ?? 'registration');
+            $isPrivate = (($_POST['is_private'] ?? '') === '1');
 
             if (!in_array($status, ['registration', 'active', 'finished'], true)) {
                 $status = 'registration';
@@ -496,7 +511,8 @@ class LeagueController
                 $pointsLoss,
                 $rules !== '' ? $rules : null,
                 $status,
-                $iconPath
+                $iconPath,
+                $isPrivate
             );
 
             $_SESSION['flash_success'] = 'Zaktualizowano ustawienia ligi.';

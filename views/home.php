@@ -32,7 +32,12 @@
 <?php else: ?>
     <div class="league-meta-bar card">
         <div><strong>Punktacja:</strong> Zwycięstwo <?= $activeLeague->pointsWin ?> pkt | Remis <?= $activeLeague->pointsDraw ?> pkt | Porażka <?= $activeLeague->pointsLoss ?> pkt</div>
-        <div><span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span></div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <?php if ($activeLeague->isPrivate): ?>
+                <span class="status-pill status-private">Prywatna</span>
+            <?php endif; ?>
+            <span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span>
+        </div>
     </div>
 
     <?php if ($activeLeague->rules): ?>
