@@ -2,6 +2,7 @@
 /** @var SubscriptionPlan[] $plans */
 /** @var UserSubscription|null $activeSubscription */
 /** @var int $ownedLeaguesCount */
+/** @var UserSubscription[] $subscriptionHistory */
 /** @var User|null $currentUser */
 
 $renderCheck = static function (bool $included): string {
@@ -13,17 +14,47 @@ $renderCheck = static function (bool $included): string {
 
 <section class="page-header">
     <div>
-        <h1>Cennik i Abonamenty</h1>
-        <p class="subtitle">Wybierz pakiet dopasowany do skali Twoich rozgrywek. Rejestracja konta i przeglądanie wyników są bezpłatne.</p>
+        <h1>Zarządzanie Subskrypcją</h1>
+        <p class="subtitle">Przegląd aktywnego abonamentu, historia płatności oraz cennik dostępnych pakietów. Rejestracja konta i przeglądanie wyników są bezpłatne.</p>
     </div>
+
+    <?php if ($currentUser !== null): ?>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="index.php?page=profile" class="btn btn-outline btn-sm">Mój Profil</a>
+            <a href="index.php?page=organizer" class="btn btn-outline btn-sm">Moje Ligi</a>
+        </div>
+    <?php endif; ?>
 </section>
 
-<?php if ($currentUser !== null && $activeSubscription !== null): ?>
-    <div class="alert alert-success">
-        <strong>Aktywny abonament:</strong> <?= e($activeSubscription->planName) ?>
-        | Utworzone ligi: <strong><?= $ownedLeaguesCount ?> / <?= e(UserSubscription::formatLimit($activeSubscription->maxLeagues)) ?></strong>
-        | Ważny do: <strong><?= e(date('d.m.Y', strtotime($activeSubscription->expiresAt))) ?></strong>
-        &nbsp;<a href="index.php?page=organizer" class="btn btn-primary btn-sm" style="margin-left: 8px;">Przejdź do Moich Lig</a>
+<?php if ($currentUser !== null && $currentUser->isAdmin()): ?>
+    <div class="alert alert-info">
+        Konto Administratora posiada pełny dostęp do wszystkich funkcji bez konieczności wykupowania abonamentu.
+    </div>
+<?php elseif ($currentUser !== null): ?>
+    <div class="card">
+        <div class="card-head">
+            <h2 style="margin-bottom: 0;">Twoja Subskrypcja</h2>
+            <?php if ($activeSubscription !== null): ?>
+                <span class="status-pill status-active">Aktywna</span>
+            <?php else: ?>
+                <span class="status-pill status-pending">Brak aktywnej subskrypcji</span>
+            <?php endif; ?>
+        </div>
+        <?php if ($activeSubscription !== null): ?>
+            <p style="margin-bottom: 10px;">
+                <strong><?= e($activeSubscription->planName) ?></strong>
+                | Ważna od: <strong><?= e(date('d.m.Y', strtotime($activeSubscription->startsAt))) ?></strong>
+                do: <strong><?= e(date('d.m.Y', strtotime($activeSubscription->expiresAt))) ?></strong>
+            </p>
+            <p class="muted" style="margin-bottom: 12px;">
+                Ligi: <strong><?= $ownedLeaguesCount ?> / <?= e(UserSubscription::formatLimit($activeSubscription->maxLeagues)) ?></strong>
+                &bull; Drużyny w lidze: <strong><?= e(UserSubscription::formatLimit($activeSubscription->maxTeamsPerLeague)) ?></strong>
+                &bull; Sędziowie w lidze: <strong><?= e(UserSubscription::formatLimit($activeSubscription->maxRefereesPerLeague)) ?></strong>
+            </p>
+            <a href="index.php?page=organizer" class="btn btn-primary btn-sm">Przejdź do Moich Lig</a>
+        <?php else: ?>
+            <p class="muted">Nie posiadasz jeszcze aktywnej subskrypcji. Wybierz jeden z pakietów poniżej, aby móc tworzyć własne ligi i zarządzać rozgrywkami.</p>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 
@@ -81,6 +112,8 @@ $renderCheck = static function (bool $included): string {
             <div class="pricing-action">
                 <?php if ($currentUser === null): ?>
                     <a href="index.php?page=login" class="btn btn-primary" style="width: 100%;">Zaloguj się, aby kupić</a>
+                <?php elseif ($currentUser->isAdmin()): ?>
+                    <span class="status-pill status-active">Pełny dostęp (Admin)</span>
                 <?php elseif ($isCurrentPlan): ?>
                     <button type="button"
                             class="btn btn-outline"
@@ -177,7 +210,7 @@ $renderCheck = static function (bool $included): string {
                 </tr>
                 <tr>
                     <td class="compare-feature-col">Maksymalna liczba drużyn w lidze</td>
-                    <td><span class="muted">&mdash;</span></td>
+                    <td><span class="muted">-</span></td>
                     <?php foreach ($plans as $plan): ?>
                         <td class="<?= $plan->isPopular ? 'compare-col-popular' : '' ?>">
                             <span class="compare-value"><?= e(SubscriptionPlan::formatLimit($plan->maxTeamsPerLeague)) ?></span>
@@ -186,7 +219,7 @@ $renderCheck = static function (bool $included): string {
                 </tr>
                 <tr>
                     <td class="compare-feature-col">Maksymalna liczba sędziów w lidze</td>
-                    <td><span class="muted">&mdash;</span></td>
+                    <td><span class="muted">-</span></td>
                     <?php foreach ($plans as $plan): ?>
                         <td class="<?= $plan->isPopular ? 'compare-col-popular' : '' ?>">
                             <span class="compare-value"><?= e(SubscriptionPlan::formatLimit($plan->maxRefereesPerLeague)) ?></span>
@@ -251,6 +284,8 @@ $renderCheck = static function (bool $included): string {
                         <td class="<?= $plan->isPopular ? 'compare-col-popular' : '' ?>">
                             <?php if ($currentUser === null): ?>
                                 <a href="index.php?page=login" class="btn btn-primary btn-sm">Zaloguj się</a>
+                            <?php elseif ($currentUser->isAdmin()): ?>
+                                <span class="muted">Admin</span>
                             <?php else: ?>
                                 <button type="button"
                                         class="btn <?= $isCurrentPlan ? 'btn-outline' : 'btn-primary' ?> btn-sm"
@@ -269,7 +304,45 @@ $renderCheck = static function (bool $included): string {
     </div>
 </div>
 
-<?php if ($currentUser !== null): ?>
+<?php if ($currentUser !== null && !$currentUser->isAdmin() && count($subscriptionHistory ?? []) > 0): ?>
+    <div class="card">
+        <h2>Historia Subskrypcji</h2>
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        <th>Pakiet</th>
+                        <th>Kwota</th>
+                        <th>Metoda płatności</th>
+                        <th>Okres ważności</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($subscriptionHistory as $hist): ?>
+                        <tr>
+                            <td><strong><?= e($hist->planName) ?></strong></td>
+                            <td><?= number_format($hist->pricePaid, 2, ',', ' ') ?> zł</td>
+                            <td><?= e(strtoupper($hist->paymentMethod)) ?></td>
+                            <td><?= e(date('d.m.Y', strtotime($hist->startsAt))) ?> - <?= e(date('d.m.Y', strtotime($hist->expiresAt))) ?></td>
+                            <td>
+                                <?php if ($hist->isCurrentlyActive()): ?>
+                                    <span class="status-pill status-active">Aktywna</span>
+                                <?php elseif ($hist->status === 'cancelled'): ?>
+                                    <span class="status-pill protocol-none">Zakończona</span>
+                                <?php else: ?>
+                                    <span class="status-pill status-pending">Wygasła</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if ($currentUser !== null && !$currentUser->isAdmin()): ?>
     <div class="modal-backdrop" id="checkout_modal" hidden>
         <div class="modal-card card">
             <div class="card-head">

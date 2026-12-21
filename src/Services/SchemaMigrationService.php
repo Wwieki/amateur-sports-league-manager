@@ -236,6 +236,98 @@ class SchemaMigrationService
         }
 
         self::ensureUniqueCoachPerLeague($pdo);
+        self::ensureProtocolAuditColumns($pdo);
+        self::ensureCoachesAndNotificationsTables($pdo);
+    }
+
+    private static function ensureCoachesAndNotificationsTables(PDO $pdo): void
+    {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS league_coaches (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                league_id INT NOT NULL,
+                user_id INT NOT NULL,
+                assigned_by INT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_league_coach (league_id, user_id),
+                INDEX idx_lc_user (user_id),
+                CONSTRAINT fk_lc_league FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
+                CONSTRAINT fk_lc_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                CONSTRAINT fk_lc_assigned_by FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS league_invitations (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                league_id INT NOT NULL,
+                invited_user_id INT NOT NULL,
+                invited_by INT NOT NULL,
+                invite_role ENUM('referee', 'coach') NOT NULL,
+                status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                responded_at DATETIME NULL,
+                INDEX idx_li_invited_user (invited_user_id, status),
+                INDEX idx_li_league_role (league_id, invite_role, status),
+                CONSTRAINT fk_li_league FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
+                CONSTRAINT fk_li_invited_user FOREIGN KEY (invited_user_id) REFERENCES users(id) ON DELETE CASCADE,
+                CONSTRAINT fk_li_invited_by FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                type VARCHAR(50) NOT NULL,
+                title VARCHAR(180) NOT NULL,
+                message TEXT NOT NULL,
+                invitation_id INT NULL,
+                league_id INT NULL,
+                is_dismissed TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_notif_user_dismissed (user_id, is_dismissed),
+                CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                CONSTRAINT fk_notif_invitation FOREIGN KEY (invitation_id) REFERENCES league_invitations(id) ON DELETE SET NULL,
+                CONSTRAINT fk_notif_league FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $coachCount = (int) $pdo->query('SELECT COUNT(*) FROM league_coaches')->fetchColumn();
+        if ($coachCount === 0) {
+            $pdo->exec('
+                INSERT IGNORE INTO league_coaches (league_id, user_id, assigned_by)
+                SELECT DISTINCT t.league_id, t.coach_id, l.organizer_id
+                FROM teams t
+                INNER JOIN leagues l ON t.league_id = l.id
+                WHERE t.coach_id IS NOT NULL
+            ');
+        }
+    }
+
+    private static function ensureProtocolAuditColumns(PDO $pdo): void
+    {
+        $hasCol = (bool) $pdo->query("SHOW COLUMNS FROM matches LIKE 'protocol_updated_by'")->fetch();
+        if ($hasCol) {
+            return;
+        }
+
+        $pdo->exec('
+            ALTER TABLE matches
+            ADD COLUMN protocol_updated_by INT NULL AFTER verified_by_away,
+            ADD COLUMN protocol_updated_role VARCHAR(30) NULL AFTER protocol_updated_by,
+            ADD COLUMN protocol_updated_at DATETIME NULL AFTER protocol_updated_role,
+            ADD CONSTRAINT fk_matches_protocol_updated_by FOREIGN KEY (protocol_updated_by) REFERENCES users(id) ON DELETE SET NULL
+        ');
+
+        $pdo->exec("
+            UPDATE matches
+            SET protocol_updated_by = referee_id,
+                protocol_updated_role = 'referee'
+            WHERE status = 'finished'
+              AND referee_id IS NOT NULL
+              AND protocol_updated_by IS NULL
+        ");
     }
 
     private static function ensureUniqueCoachPerLeague(PDO $pdo): void
@@ -255,7 +347,7 @@ class SchemaMigrationService
 
         if (count($duplicates) > 0) {
             $demoCoaches = [
-                ['email' => 'trener4@liga.local', 'first' => 'Tomasz', 'last' => 'Grabowski'],
+                ['email' => 'trener4@liga.local', 'first' => 'Andrzej', 'last' => 'Grabowski'],
                 ['email' => 'trener5@liga.local', 'first' => 'Kamil', 'last' => 'Kowalczyk'],
                 ['email' => 'trener6@liga.local', 'first' => 'Łukasz', 'last' => 'Dąbrowski'],
                 ['email' => 'trener7@liga.local', 'first' => 'Mateusz', 'last' => 'Jankowski'],

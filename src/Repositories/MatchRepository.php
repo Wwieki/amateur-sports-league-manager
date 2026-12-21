@@ -21,11 +21,13 @@ class MatchRepository
                        at.name AS away_team_name,
                        ht.coach_id AS home_coach_id,
                        at.coach_id AS away_coach_id,
-                       r.full_name AS referee_name
+                       r.full_name AS referee_name,
+                       pe.full_name AS protocol_updated_by_name
                 FROM matches m
                 INNER JOIN teams ht ON m.home_team_id = ht.id
                 INNER JOIN teams at ON m.away_team_id = at.id
                 LEFT JOIN users r ON m.referee_id = r.id
+                LEFT JOIN users pe ON m.protocol_updated_by = pe.id
                 WHERE m.league_id = :league_id';
         $params = ['league_id' => $leagueId];
 
@@ -59,11 +61,13 @@ class MatchRepository
                     at.name AS away_team_name,
                     ht.coach_id AS home_coach_id,
                     at.coach_id AS away_coach_id,
-                    r.full_name AS referee_name
+                    r.full_name AS referee_name,
+                    pe.full_name AS protocol_updated_by_name
              FROM matches m
              INNER JOIN teams ht ON m.home_team_id = ht.id
              INNER JOIN teams at ON m.away_team_id = at.id
              LEFT JOIN users r ON m.referee_id = r.id
+             LEFT JOIN users pe ON m.protocol_updated_by = pe.id
              WHERE m.referee_id = :referee_id
              ORDER BY m.round_number ASC, m.match_date ASC, m.id ASC'
         );
@@ -83,11 +87,13 @@ class MatchRepository
                        at.name AS away_team_name,
                        ht.coach_id AS home_coach_id,
                        at.coach_id AS away_coach_id,
-                       r.full_name AS referee_name
+                       r.full_name AS referee_name,
+                       pe.full_name AS protocol_updated_by_name
                 FROM matches m
                 INNER JOIN teams ht ON m.home_team_id = ht.id
                 INNER JOIN teams at ON m.away_team_id = at.id
                 LEFT JOIN users r ON m.referee_id = r.id
+                LEFT JOIN users pe ON m.protocol_updated_by = pe.id
                 WHERE m.protocol_status = \'disputed\'';
         $params = [];
 
@@ -121,11 +127,13 @@ class MatchRepository
                        at.name AS away_team_name,
                        ht.coach_id AS home_coach_id,
                        at.coach_id AS away_coach_id,
-                       r.full_name AS referee_name
+                       r.full_name AS referee_name,
+                       pe.full_name AS protocol_updated_by_name
                 FROM matches m
                 INNER JOIN teams ht ON m.home_team_id = ht.id
                 INNER JOIN teams at ON m.away_team_id = at.id
                 LEFT JOIN users r ON m.referee_id = r.id
+                LEFT JOIN users pe ON m.protocol_updated_by = pe.id
                 WHERE m.protocol_status = \'disputed\'
                   AND m.league_id IN (' . $placeholders . ')
                 ORDER BY m.round_number ASC, m.id ASC';
@@ -145,11 +153,13 @@ class MatchRepository
                     at.name AS away_team_name,
                     ht.coach_id AS home_coach_id,
                     at.coach_id AS away_coach_id,
-                    r.full_name AS referee_name
+                    r.full_name AS referee_name,
+                    pe.full_name AS protocol_updated_by_name
              FROM matches m
              INNER JOIN teams ht ON m.home_team_id = ht.id
              INNER JOIN teams at ON m.away_team_id = at.id
              LEFT JOIN users r ON m.referee_id = r.id
+             LEFT JOIN users pe ON m.protocol_updated_by = pe.id
              WHERE m.id = :id
              LIMIT 1'
         );
@@ -224,6 +234,38 @@ class MatchRepository
             'referee_id' => $refereeId,
             'status' => 'finished',
             'protocol_status' => 'submitted',
+            'id' => $matchId,
+        ]);
+    }
+
+    public function recordProtocolEdit(
+        int $matchId,
+        int $editorUserId,
+        string $editorRole,
+        bool $resetVerificationIfVerified = false
+    ): void {
+        if ($resetVerificationIfVerified) {
+            $sql = 'UPDATE matches
+                    SET protocol_updated_by = :editor_id,
+                        protocol_updated_role = :editor_role,
+                        protocol_updated_at = :updated_at,
+                        verified_by_home = CASE WHEN status = \'finished\' AND protocol_status IN (\'verified\', \'submitted\') THEN 0 ELSE verified_by_home END,
+                        verified_by_away = CASE WHEN status = \'finished\' AND protocol_status IN (\'verified\', \'submitted\') THEN 0 ELSE verified_by_away END,
+                        protocol_status = CASE WHEN protocol_status = \'verified\' THEN \'submitted\' ELSE protocol_status END
+                    WHERE id = :id';
+        } else {
+            $sql = 'UPDATE matches
+                    SET protocol_updated_by = :editor_id,
+                        protocol_updated_role = :editor_role,
+                        protocol_updated_at = :updated_at
+                    WHERE id = :id';
+        }
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'editor_id' => $editorUserId,
+            'editor_role' => $editorRole,
+            'updated_at' => date('Y-m-d H:i:s'),
             'id' => $matchId,
         ]);
     }

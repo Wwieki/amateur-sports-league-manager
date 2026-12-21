@@ -1,6 +1,9 @@
 USE amateur_league_db;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DELETE FROM notifications;
+DELETE FROM league_invitations;
+DELETE FROM league_coaches;
 DELETE FROM league_referees;
 DELETE FROM user_subscriptions;
 DELETE FROM subscription_plans;
@@ -22,7 +25,7 @@ INSERT INTO users (id, email, password_hash, first_name, last_name, full_name, r
 (6, 'sedzia2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Krzysztof', 'Majewski', 'Krzysztof Majewski', 'user', 1),
 (7, 'organizator2@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Grzegorz', 'Kaczmarczyk', 'Grzegorz Kaczmarczyk', 'user', 1),
 (8, 'trener3@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Artur', 'Woźniak', 'Artur Woźniak', 'user', 1),
-(9, 'trener4@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Tomasz', 'Grabowski', 'Tomasz Grabowski', 'user', 1),
+(9, 'trener4@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Andrzej', 'Grabowski', 'Andrzej Grabowski', 'user', 1),
 (10, 'trener5@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Kamil', 'Kowalczyk', 'Kamil Kowalczyk', 'user', 1),
 (11, 'trener6@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Łukasz', 'Dąbrowski', 'Łukasz Dąbrowski', 'user', 1),
 (12, 'trener7@liga.local', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Mateusz', 'Jankowski', 'Mateusz Jankowski', 'user', 1);
@@ -342,3 +345,28 @@ INSERT INTO league_referees (league_id, user_id, assigned_by) VALUES
 (1, 4, 2),
 (1, 6, 2),
 (3, 6, 7);
+
+INSERT INTO league_coaches (league_id, user_id, assigned_by) VALUES
+(1, 3, 2),
+(1, 9, 2),
+(1, 5, 2),
+(1, 10, 2),
+(1, 8, 2),
+(1, 11, 2),
+(1, 12, 2),
+(2, 3, 2),
+(2, 5, 2),
+(2, 8, 2),
+(2, 9, 2),
+(3, 3, 7),
+(3, 5, 7),
+(3, 8, 7),
+(3, 10, 7);
+
+INSERT INTO league_invitations (id, league_id, invited_user_id, invited_by, invite_role, status) VALUES
+(1, 2, 10, 2, 'coach', 'pending'),
+(2, 2, 4, 2, 'referee', 'pending');
+
+INSERT INTO notifications (user_id, type, title, message, invitation_id, league_id, is_dismissed) VALUES
+(10, 'league_invitation', 'Prośba o dołączenie jako trener', 'Organizator Marek Nowak zaprasza Cię do pełnienia roli trenera w lidze "Osiedlowa Liga Koszykówki 3x3 Złotopole".', 1, 2, 0),
+(4, 'league_invitation', 'Prośba o dołączenie jako sędzia', 'Organizator Marek Nowak zaprasza Cię do pełnienia roli sędziego w lidze "Osiedlowa Liga Koszykówki 3x3 Złotopole".', 2, 2, 0);

@@ -25,6 +25,10 @@ class MatchGame
     public ?string $refereeName = null;
     public ?int $homeCoachId = null;
     public ?int $awayCoachId = null;
+    public ?int $protocolUpdatedBy = null;
+    public ?string $protocolUpdatedByName = null;
+    public ?string $protocolUpdatedRole = null;
+    public ?string $protocolUpdatedAt = null;
 
     public function __construct(array $data = [])
     {
@@ -49,6 +53,20 @@ class MatchGame
         $this->refereeName = isset($data['referee_name']) ? (string) $data['referee_name'] : null;
         $this->homeCoachId = isset($data['home_coach_id']) ? (int) $data['home_coach_id'] : null;
         $this->awayCoachId = isset($data['away_coach_id']) ? (int) $data['away_coach_id'] : null;
+        $this->protocolUpdatedBy = isset($data['protocol_updated_by']) ? (int) $data['protocol_updated_by'] : null;
+        $this->protocolUpdatedByName = isset($data['protocol_updated_by_name']) ? (string) $data['protocol_updated_by_name'] : null;
+        $this->protocolUpdatedRole = isset($data['protocol_updated_role']) ? (string) $data['protocol_updated_role'] : null;
+        $this->protocolUpdatedAt = isset($data['protocol_updated_at']) ? (string) $data['protocol_updated_at'] : null;
+    }
+
+    public function getProtocolUpdatedRoleLabel(): ?string
+    {
+        return match ($this->protocolUpdatedRole) {
+            'admin' => 'Administrator',
+            'organizer' => 'Organizator',
+            'referee' => 'Sędzia',
+            default => null,
+        };
     }
 
     public function getProtocolStatusLabel(): string

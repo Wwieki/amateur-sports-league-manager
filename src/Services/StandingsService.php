@@ -41,7 +41,12 @@ class StandingsService
 
         $finishedMatches = [];
         foreach ($matches as $match) {
-            if ($match->status !== 'finished' || $match->homeScore === null || $match->awayScore === null) {
+            if (
+                $match->status !== 'finished'
+                || $match->protocolStatus !== 'verified'
+                || $match->homeScore === null
+                || $match->awayScore === null
+            ) {
                 continue;
             }
             if (!isset($table[$match->homeTeamId], $table[$match->awayTeamId])) {

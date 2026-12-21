@@ -9,6 +9,8 @@
 /** @var string|null $weekFilter */
 /** @var int|null $teamFilter */
 /** @var string $statsSort */
+/** @var bool $hasActiveSubscription */
+/** @var User|null $currentUser */
 ?>
 
 <section class="page-header">
@@ -29,13 +31,6 @@
     </div>
 <?php else: ?>
     <div class="league-meta-bar card">
-        <div class="league-meta-title">
-            <?= LeagueIconService::renderIconHtml($activeLeague, 'league-icon-sm') ?>
-            <div>
-                <strong><?= e($activeLeague->name) ?></strong>
-                <div class="muted" style="font-size: 0.84rem;"><?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?></div>
-            </div>
-        </div>
         <div><strong>Punktacja:</strong> Zwycięstwo <?= $activeLeague->pointsWin ?> pkt | Remis <?= $activeLeague->pointsDraw ?> pkt | Porażka <?= $activeLeague->pointsLoss ?> pkt</div>
         <div><span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span></div>
     </div>
@@ -48,7 +43,16 @@
     <?php endif; ?>
 
     <div class="card">
-        <h2>Tabela Ligowa</h2>
+        <div class="card-head">
+            <h2 style="margin-bottom: 0;">Tabela Ligowa</h2>
+            <div class="info-tooltip-wrap" tabindex="0" aria-label="Zasady kolejności w tabeli">
+                <span class="info-tooltip-icon">?</span>
+                <div class="info-tooltip-popover" role="tooltip">
+                    <strong>Kolejność w tabeli:</strong> decydują kolejno punkty, wyniki meczów bezpośrednich, bilans bramek oraz liczba zdobytych bramek.
+                </div>
+            </div>
+        </div>
+
         <?php if (count($standings) === 0): ?>
             <p class="muted">Brak zatwierdzonych drużyn w tej lidze.</p>
         <?php else: ?>
@@ -62,7 +66,7 @@
                             <th class="num">Wygrane</th>
                             <th class="num">Remisy</th>
                             <th class="num">Porażki</th>
-                            <th class="num">Bramki (zdobyte:stracone)</th>
+                            <th class="num">Bramki</th>
                             <th class="num">Bilans bramek</th>
                             <th class="num">Punkty</th>
                             <th>Ostatnie 5 meczów</th>
@@ -73,7 +77,7 @@
                             <tr>
                                 <td class="pos-cell num"><?= $index + 1 ?></td>
                                 <td class="team-cell">
-                                    <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&team=<?= (int) $row['team_id'] ?>&stats_sort=<?= e($statsSort) ?><?= $weekFilter ? '&week=' . urlencode($weekFilter) : '' ?>"
+                                    <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&team=<?= (int) $row['team_id'] ?>&stats_sort=<?= e($statsSort) ?>"
                                        data-preserve-scroll="true"
                                        title="Filtruj terminarz dla tej drużyny">
                                         <?= e($row['team_name']) ?>
@@ -83,7 +87,9 @@
                                 <td class="num"><?= $row['won'] ?></td>
                                 <td class="num"><?= $row['drawn'] ?></td>
                                 <td class="num"><?= $row['lost'] ?></td>
-                                <td class="num"><?= $row['goals_for'] ?> : <?= $row['goals_against'] ?></td>
+                                <td class="num">
+                                    <span class="goals-for" title="Bramki zdobyte"><?= (int) $row['goals_for'] ?></span><span class="goals-sep">/</span><span class="goals-against" title="Bramki stracone"><?= (int) $row['goals_against'] ?></span>
+                                </td>
                                 <td class="num"><?= $row['goal_diff'] > 0 ? '+' . $row['goal_diff'] : $row['goal_diff'] ?></td>
                                 <td class="pts-cell num"><?= $row['points'] ?></td>
                                 <td>
@@ -106,94 +112,17 @@
                     </tbody>
                 </table>
             </div>
-
-            <div class="table-legend">
-                <strong>Jak czytać tabelę:</strong>
-                <span><strong>Bramki (zdobyte:stracone)</strong> - łączna liczba bramek strzelonych i straconych przez drużynę.</span>
-                <span><strong>Bilans bramek</strong> - różnica między bramkami zdobytymi a straconymi.</span>
-                <span><strong>Ostatnie 5 meczów:</strong> <span class="form-badge form-W">Z</span> Zwycięstwo, <span class="form-badge form-D">R</span> Remis, <span class="form-badge form-L">P</span> Porażka (od najstarszego do najnowszego spotkania).</span>
-                <span><strong>Kolejność w tabeli:</strong> decydują kolejno punkty, wyniki meczów bezpośrednich, bilans bramek oraz liczba zdobytych bramek.</span>
-            </div>
-        <?php endif; ?>
-    </div>
-
-    <?php
-    $isPointSport = in_array($activeLeague->discipline, ['Koszykówka', 'Siatkówka', 'Tenis stołowy', 'Tenis ziemny', 'Badminton', 'Rugby'], true);
-    $primaryStatTabLabel = $isPointSport ? 'Najlepsi punktujący' : 'Najlepsi strzelcy';
-    $primaryStatColLabel = $isPointSport ? 'Punkty (zdobyte)' : 'Bramki';
-    ?>
-    <div class="card">
-        <div class="card-head" style="flex-wrap: wrap; gap: 12px;">
-            <div>
-                <h2 style="margin-bottom: 2px;">Statystyki Indywidualne Zawodników</h2>
-                <p class="muted" style="font-size: 0.88rem;">Ranking zawodników w bieżących rozgrywkach.</p>
-            </div>
-            <div class="stats-tabs">
-                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=goals<?= $weekFilter ? '&week=' . urlencode($weekFilter) : '' ?><?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
-                   data-preserve-scroll="true"
-                   class="tab-link <?= $statsSort === 'goals' ? 'active' : '' ?>"><?= e($primaryStatTabLabel) ?></a>
-                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=assists<?= $weekFilter ? '&week=' . urlencode($weekFilter) : '' ?><?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
-                   data-preserve-scroll="true"
-                   class="tab-link <?= $statsSort === 'assists' ? 'active' : '' ?>">Najwięcej asyst</a>
-                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=cards<?= $weekFilter ? '&week=' . urlencode($weekFilter) : '' ?><?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
-                   data-preserve-scroll="true"
-                   class="tab-link <?= $statsSort === 'cards' ? 'active' : '' ?>">Najwięcej kartek</a>
-            </div>
-        </div>
-
-        <?php if (count($playerStats) === 0): ?>
-            <p class="muted">Brak zarejestrowanych statystyk w protokołach meczowych dla tej ligi.</p>
-        <?php else: ?>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th class="num">Miejsce</th>
-                            <th>Zawodnik</th>
-                            <th>Drużyna</th>
-                            <th class="num">Rozegrane mecze</th>
-                            <th class="num"><?= e($primaryStatColLabel) ?></th>
-                            <th class="num">Asysty</th>
-                            <th class="num">Żółte kartki</th>
-                            <th class="num">Czerwone kartki</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($playerStats as $idx => $st): ?>
-                            <tr>
-                                <td class="pos-cell num"><?= $idx + 1 ?></td>
-                                <td><strong><?= e($st['player_name']) ?></strong></td>
-                                <td><?= e($st['team_name']) ?></td>
-                                <td class="num"><?= (int) $st['matches_played'] ?></td>
-                                <td class="pts-cell num"><?= (int) $st['goals'] ?></td>
-                                <td class="num"><?= (int) $st['assists'] ?></td>
-                                <td class="num"><?= (int) $st['yellow_cards'] ?></td>
-                                <td class="num"><?= (int) $st['red_cards'] ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
         <?php endif; ?>
     </div>
 
     <div class="card">
         <div class="card-head" style="flex-wrap: wrap; gap: 12px;">
-            <h2>Terminarz i Wyniki Spotkań</h2>
-            <?php if (count($allWeeks) > 0 || count($approvedTeams) > 0): ?>
+            <h2 style="margin-bottom: 0;">Terminarz i Wyniki Spotkań</h2>
+            <?php if (count($approvedTeams) > 0): ?>
                 <form method="get" action="index.php" class="inline-form" data-preserve-scroll="true">
                     <input type="hidden" name="page" value="home">
                     <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
                     <input type="hidden" name="stats_sort" value="<?= e($statsSort) ?>">
-
-                    <select name="week" data-auto-submit="true" data-picker-title="Wybierz tydzień" style="min-width: 190px;">
-                        <option value="">Wszystkie tygodnie</option>
-                        <?php foreach ($allWeeks as $wKey => $w): ?>
-                            <option value="<?= e($wKey) ?>" <?= $weekFilter === $wKey ? 'selected' : '' ?>>
-                                <?= e($w['label']) ?><?= $w['is_current'] ? ' (Bieżący tydzień)' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
 
                     <select name="team" data-auto-submit="true" data-picker-title="Wybierz drużynę" style="min-width: 180px;">
                         <option value="">Wszystkie drużyny</option>
@@ -202,10 +131,10 @@
                         <?php endforeach; ?>
                     </select>
 
-                    <?php if ($weekFilter || $teamFilter): ?>
+                    <?php if ($teamFilter): ?>
                         <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=<?= e($statsSort) ?>"
                            data-preserve-scroll="true"
-                           class="btn btn-outline btn-sm">Wyczyść filtry</a>
+                           class="btn btn-outline btn-sm">Wyczyść filtr</a>
                     <?php endif; ?>
                 </form>
             <?php endif; ?>
@@ -250,10 +179,30 @@
             $weeksData[$mondayIso][$dayIso][] = $match;
         }
 
-        if ($activeLeague->status === 'active' && !$weekFilter && !$teamFilter && !isset($weeksData[$todayMonday])) {
+        if ($activeLeague->status === 'active' && !$teamFilter && !isset($weeksData[$todayMonday])) {
             $weeksData[$todayMonday] = [];
         }
         ksort($weeksData);
+
+        $weekKeys = array_keys($weeksData);
+        $defaultWeekIndex = 0;
+        if (count($weekKeys) > 0) {
+            if ($weekFilter !== null && isset($weeksData[$weekFilter])) {
+                $defaultWeekIndex = (int) array_search($weekFilter, $weekKeys, true);
+            } elseif (isset($weeksData[$todayMonday])) {
+                $defaultWeekIndex = (int) array_search($todayMonday, $weekKeys, true);
+            } else {
+                $bestDiff = PHP_INT_MAX;
+                foreach ($weekKeys as $idx => $wk) {
+                    $diff = abs((int) strtotime($wk) - $todayMidnight);
+                    if ($diff < $bestDiff) {
+                        $bestDiff = $diff;
+                        $defaultWeekIndex = $idx;
+                    }
+                }
+            }
+        }
+        $currentWeekIndex = isset($weeksData[$todayMonday]) ? (int) array_search($todayMonday, $weekKeys, true) : -1;
 
         $renderMatchCard = static function (MatchGame $match) use ($currentUser): void {
             if ($match->status === 'scheduled') {
@@ -330,110 +279,223 @@
         <?php if (count($weeksData) === 0 && count($unscheduledMatches) === 0): ?>
             <p class="muted">Brak spotkań spełniających wybrane kryteria lub terminarz nie został jeszcze wygenerowany.</p>
         <?php else: ?>
-            <div class="weeks-calendar-list">
-                <?php foreach ($weeksData as $mondayIso => $daysWithMatches): ?>
-                    <?php
-                    $mondayTs = strtotime($mondayIso);
-                    $sundayTs = strtotime('+6 days', $mondayTs);
-                    $isCurrentWeek = ($mondayIso === $todayMonday);
-                    $weekMatchCount = 0;
-                    foreach ($daysWithMatches as $dm) {
-                        $weekMatchCount += count($dm);
-                    }
-                    ksort($daysWithMatches);
-                    ?>
-                    <div class="week-calendar <?= $isCurrentWeek ? 'week-calendar-current' : '' ?>" data-week-calendar>
-                        <div class="week-calendar-head">
-                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                <h3><?= e(date('d.m.Y', $mondayTs)) ?> &ndash; <?= e(date('d.m.Y', $sundayTs)) ?></h3>
-                                <?php if ($isCurrentWeek): ?>
-                                    <span class="status-pill status-active">Bieżący tydzień</span>
-                                <?php endif; ?>
-                            </div>
-                            <span class="badge"><?= $weekMatchCount > 0 ? e($formatMatchCount($weekMatchCount)) : 'Brak spotkań' ?></span>
-                        </div>
+            <?php if (count($weeksData) > 0): ?>
+                <div class="week-carousel"
+                     data-week-carousel
+                     data-initial-index="<?= $defaultWeekIndex ?>"
+                     data-current-week-index="<?= $currentWeekIndex ?>">
+                    <button type="button"
+                            class="week-nav-btn"
+                            data-week-prev
+                            aria-label="Poprzedni tydzień"
+                            title="Poprzedni tydzień"
+                            <?= $defaultWeekIndex <= 0 ? 'disabled' : '' ?>>&#8592;</button>
 
-                        <div class="week-strip">
-                            <?php for ($offset = 0; $offset < 7; $offset++): ?>
-                                <?php
-                                $dayTs = strtotime('+' . $offset . ' days', $mondayTs);
-                                $dayIso = date('Y-m-d', $dayTs);
-                                $dow = $offset + 1;
-                                $isToday = ($dayIso === $todayIso);
-                                $dayCount = count($daysWithMatches[$dayIso] ?? []);
-                                $cellClasses = 'week-day-cell'
-                                    . ($isToday ? ' week-day-today' : '')
-                                    . ($dayCount > 0 ? ' week-day-has-matches' : '');
-                                ?>
-                                <?php if ($dayCount > 0): ?>
-                                    <button type="button"
-                                            class="<?= $cellClasses ?>"
-                                            data-week-day-btn="<?= e($dayIso) ?>"
-                                            title="Pokaż spotkania z dnia <?= e(date('d.m.Y', $dayTs)) ?>">
-                                        <span class="week-day-name"><?= e($shortDays[$dow]) ?></span>
-                                        <strong class="week-day-date"><?= e(date('d.m', $dayTs)) ?></strong>
-                                        <?php if ($isToday): ?>
-                                            <span class="today-pill">Dziś</span>
+                    <div class="week-carousel-viewport">
+                        <?php $weekIdx = 0; ?>
+                        <?php foreach ($weeksData as $mondayIso => $daysWithMatches): ?>
+                            <?php
+                            $mondayTs = strtotime($mondayIso);
+                            $sundayTs = strtotime('+6 days', $mondayTs);
+                            $isCurrentWeek = ($mondayIso === $todayMonday);
+                            $isVisible = ($weekIdx === $defaultWeekIndex);
+                            $weekMatchCount = 0;
+                            foreach ($daysWithMatches as $dm) {
+                                $weekMatchCount += count($dm);
+                            }
+                            ksort($daysWithMatches);
+                            ?>
+                            <div class="week-calendar <?= $isCurrentWeek ? 'week-calendar-current' : '' ?>"
+                                 data-week-calendar
+                                 data-week-pane="<?= $weekIdx ?>"
+                                 <?= !$isVisible ? 'hidden' : '' ?>>
+                                <div class="week-calendar-head">
+                                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                        <h3><?= e(date('d.m.Y', $mondayTs)) ?> - <?= e(date('d.m.Y', $sundayTs)) ?></h3>
+                                        <?php if ($isCurrentWeek): ?>
+                                            <span class="status-pill status-active">Bieżący tydzień</span>
+                                        <?php elseif ($currentWeekIndex >= 0): ?>
+                                            <button type="button" class="btn btn-outline btn-sm" data-week-jump-current>Wróć do bieżącego tygodnia</button>
                                         <?php endif; ?>
-                                        <span class="week-day-count"><?= e($formatMatchCount($dayCount)) ?></span>
-                                    </button>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span class="muted" style="font-size: 0.82rem;"><?= $weekIdx + 1 ?> / <?= count($weeksData) ?></span>
+                                        <span class="badge"><?= $weekMatchCount > 0 ? e($formatMatchCount($weekMatchCount)) : 'Brak spotkań' ?></span>
+                                    </div>
+                                </div>
+
+                                <div class="week-strip">
+                                    <?php for ($offset = 0; $offset < 7; $offset++): ?>
+                                        <?php
+                                        $dayTs = strtotime('+' . $offset . ' days', $mondayTs);
+                                        $dayIso = date('Y-m-d', $dayTs);
+                                        $dow = $offset + 1;
+                                        $isToday = ($dayIso === $todayIso);
+                                        $dayCount = count($daysWithMatches[$dayIso] ?? []);
+                                        $cellClasses = 'week-day-cell'
+                                            . ($isToday ? ' week-day-today' : '')
+                                            . ($dayCount > 0 ? ' week-day-has-matches' : '');
+                                        ?>
+                                        <?php if ($dayCount > 0): ?>
+                                            <button type="button"
+                                                    class="<?= $cellClasses ?>"
+                                                    data-week-day-btn="<?= e($dayIso) ?>"
+                                                    title="Pokaż spotkania z dnia <?= e(date('d.m.Y', $dayTs)) ?>">
+                                                <span class="week-day-name"><?= e($shortDays[$dow]) ?></span>
+                                                <strong class="week-day-date"><?= e(date('d.m', $dayTs)) ?></strong>
+                                                <?php if ($isToday): ?>
+                                                    <span class="today-pill">Dziś</span>
+                                                <?php endif; ?>
+                                                <span class="week-day-count"><?= e($formatMatchCount($dayCount)) ?></span>
+                                            </button>
+                                        <?php else: ?>
+                                            <div class="<?= $cellClasses ?>">
+                                                <span class="week-day-name"><?= e($shortDays[$dow]) ?></span>
+                                                <strong class="week-day-date"><?= e(date('d.m', $dayTs)) ?></strong>
+                                                <?php if ($isToday): ?>
+                                                    <span class="today-pill">Dziś</span>
+                                                <?php endif; ?>
+                                                <span class="week-day-count muted">-</span>
+                                            </div>
+                                        <?php endif; ?>
+                                    <?php endfor; ?>
+                                </div>
+
+                                <?php if ($weekMatchCount === 0): ?>
+                                    <p class="muted">Brak zaplanowanych spotkań w tym tygodniu.</p>
                                 <?php else: ?>
-                                    <div class="<?= $cellClasses ?>">
-                                        <span class="week-day-name"><?= e($shortDays[$dow]) ?></span>
-                                        <strong class="week-day-date"><?= e(date('d.m', $dayTs)) ?></strong>
-                                        <?php if ($isToday): ?>
-                                            <span class="today-pill">Dziś</span>
-                                        <?php endif; ?>
-                                        <span class="week-day-count muted">&mdash;</span>
+                                    <div class="week-days-matches">
+                                        <?php foreach ($daysWithMatches as $dayIso => $dayMatches): ?>
+                                            <?php
+                                            $dayTs = strtotime($dayIso);
+                                            $dow = (int) date('N', $dayTs);
+                                            $isToday = ($dayIso === $todayIso);
+                                            ?>
+                                            <div class="week-day-group <?= $isToday ? 'week-day-group-today' : '' ?>"
+                                                 data-week-day-group="<?= e($dayIso) ?>">
+                                                <div class="week-day-group-title">
+                                                    <span><?= e($fullDays[$dow] ?? '') ?>, <?= e(date('d.m.Y', $dayTs)) ?></span>
+                                                    <?php if ($isToday): ?>
+                                                        <span class="today-pill">Dziś</span>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <div class="match-list">
+                                                    <?php foreach ($dayMatches as $match): ?>
+                                                        <?php $renderMatchCard($match); ?>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+                                        <?php endforeach; ?>
                                     </div>
                                 <?php endif; ?>
-                            <?php endfor; ?>
-                        </div>
-
-                        <?php if ($weekMatchCount === 0): ?>
-                            <p class="muted">Brak zaplanowanych spotkań w tym tygodniu.</p>
-                        <?php else: ?>
-                            <div class="week-days-matches">
-                                <?php foreach ($daysWithMatches as $dayIso => $dayMatches): ?>
-                                    <?php
-                                    $dayTs = strtotime($dayIso);
-                                    $dow = (int) date('N', $dayTs);
-                                    $isToday = ($dayIso === $todayIso);
-                                    ?>
-                                    <div class="week-day-group <?= $isToday ? 'week-day-group-today' : '' ?>"
-                                         data-week-day-group="<?= e($dayIso) ?>">
-                                        <div class="week-day-group-title">
-                                            <span><?= e($fullDays[$dow] ?? '') ?>, <?= e(date('d.m.Y', $dayTs)) ?></span>
-                                            <?php if ($isToday): ?>
-                                                <span class="today-pill">Dziś</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="match-list">
-                                            <?php foreach ($dayMatches as $match): ?>
-                                                <?php $renderMatchCard($match); ?>
-                                            <?php endforeach; ?>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
                             </div>
-                        <?php endif; ?>
+                            <?php $weekIdx++; ?>
+                        <?php endforeach; ?>
                     </div>
-                <?php endforeach; ?>
 
-                <?php if (count($unscheduledMatches) > 0): ?>
-                    <div class="week-calendar">
-                        <div class="week-calendar-head">
-                            <h3>Termin do ustalenia</h3>
-                            <span class="badge"><?= e($formatMatchCount(count($unscheduledMatches))) ?></span>
-                        </div>
-                        <div class="match-list">
-                            <?php foreach ($unscheduledMatches as $match): ?>
-                                <?php $renderMatchCard($match); ?>
-                            <?php endforeach; ?>
-                        </div>
+                    <button type="button"
+                            class="week-nav-btn"
+                            data-week-next
+                            aria-label="Następny tydzień"
+                            title="Następny tydzień"
+                            <?= $defaultWeekIndex >= (count($weeksData) - 1) ? 'disabled' : '' ?>>&#8594;</button>
+                </div>
+            <?php endif; ?>
+
+            <?php if (count($unscheduledMatches) > 0): ?>
+                <div class="week-calendar" style="margin-top: 16px;">
+                    <div class="week-calendar-head">
+                        <h3>Termin do ustalenia</h3>
+                        <span class="badge"><?= e($formatMatchCount(count($unscheduledMatches))) ?></span>
                     </div>
-                <?php endif; ?>
+                    <div class="match-list">
+                        <?php foreach ($unscheduledMatches as $match): ?>
+                            <?php $renderMatchCard($match); ?>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+
+    <?php
+    $isPointSport = in_array($activeLeague->discipline, ['Koszykówka', 'Siatkówka', 'Tenis stołowy', 'Tenis ziemny', 'Badminton', 'Rugby'], true);
+    $primaryStatTabLabel = $isPointSport ? 'Najlepsi punktujący' : 'Najlepsi strzelcy';
+    $primaryStatColLabel = $isPointSport ? 'Punkty (zdobyte)' : 'Bramki';
+    ?>
+    <div class="card">
+        <div class="card-head" style="flex-wrap: wrap; gap: 12px;">
+            <div>
+                <h2 style="margin-bottom: 2px;">Statystyki Indywidualne Zawodników</h2>
+                <p class="muted" style="font-size: 0.88rem;">Ranking zawodników w bieżących rozgrywkach.</p>
+            </div>
+            <div class="stats-tabs">
+                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=goals<?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
+                   data-preserve-scroll="true"
+                   class="tab-link <?= $statsSort === 'goals' ? 'active' : '' ?>"><?= e($primaryStatTabLabel) ?></a>
+                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=assists<?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
+                   data-preserve-scroll="true"
+                   class="tab-link <?= $statsSort === 'assists' ? 'active' : '' ?>">Najwięcej asyst</a>
+                <a href="index.php?page=home&league_id=<?= $activeLeague->id ?>&stats_sort=cards<?= $teamFilter ? '&team=' . $teamFilter : '' ?>"
+                   data-preserve-scroll="true"
+                   class="tab-link <?= $statsSort === 'cards' ? 'active' : '' ?>">Najwięcej kartek</a>
+            </div>
+        </div>
+
+        <?php if (count($playerStats) === 0): ?>
+            <p class="muted">Brak zarejestrowanych statystyk w protokołach meczowych dla tej ligi.</p>
+        <?php else: ?>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th class="num">Miejsce</th>
+                            <th>Zawodnik</th>
+                            <th>Drużyna</th>
+                            <th class="num">Rozegrane mecze</th>
+                            <th class="num"><?= e($primaryStatColLabel) ?></th>
+                            <th class="num">Asysty</th>
+                            <th class="num">Żółte kartki</th>
+                            <th class="num">Czerwone kartki</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($playerStats as $idx => $st): ?>
+                            <tr>
+                                <td class="pos-cell num"><?= $idx + 1 ?></td>
+                                <td><strong><?= e($st['player_name']) ?></strong></td>
+                                <td><?= e($st['team_name']) ?></td>
+                                <td class="num"><?= (int) $st['matches_played'] ?></td>
+                                <td class="pts-cell num"><?= (int) $st['goals'] ?></td>
+                                <td class="num"><?= (int) $st['assists'] ?></td>
+                                <td class="num"><?= (int) $st['yellow_cards'] ?></td>
+                                <td class="num"><?= (int) $st['red_cards'] ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
             </div>
         <?php endif; ?>
     </div>
 <?php endif; ?>
+
+<div class="card organizer-cta-card">
+    <div>
+        <h2>Chcesz utworzyć własną ligę?</h2>
+        <?php if ($currentUser === null): ?>
+            <p class="muted">Aby utworzyć i prowadzić własne rozgrywki sportowe, załóż konto w serwisie oraz wykup subskrypcję organizatora.</p>
+        <?php else: ?>
+            <p class="muted">Aby utworzyć i prowadzić własne rozgrywki sportowe, wymagane jest konto oraz aktywna subskrypcja organizatora.</p>
+        <?php endif; ?>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <?php if ($currentUser === null): ?>
+            <a href="index.php?page=login" class="btn btn-primary btn-sm">Załóż konto / Zaloguj się</a>
+            <a href="index.php?page=pricing" class="btn btn-outline btn-sm">Zobacz pakiety</a>
+        <?php elseif ($currentUser->isAdmin() || !empty($hasActiveSubscription)): ?>
+            <a href="index.php?page=organizer" class="btn btn-primary btn-sm">Przejdź do Moich Lig</a>
+        <?php else: ?>
+            <a href="index.php?page=pricing" class="btn btn-primary btn-sm">Wykup subskrypcję</a>
+        <?php endif; ?>
+    </div>
+</div>

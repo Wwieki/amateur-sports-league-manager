@@ -17,6 +17,8 @@ require_once __DIR__ . '/../src/Repositories/TeamRepository.php';
 require_once __DIR__ . '/../src/Repositories/PlayerRepository.php';
 require_once __DIR__ . '/../src/Repositories/MatchRepository.php';
 require_once __DIR__ . '/../src/Repositories/LeagueRefereeRepository.php';
+require_once __DIR__ . '/../src/Repositories/LeagueCoachRepository.php';
+require_once __DIR__ . '/../src/Repositories/NotificationRepository.php';
 require_once __DIR__ . '/../src/Repositories/SubscriptionRepository.php';
 
 require_once __DIR__ . '/../src/Services/PasswordService.php';
@@ -148,10 +150,14 @@ function createInMemoryDb(): PDO
             dispute_note TEXT NULL,
             verified_by_home INTEGER NOT NULL DEFAULT 0,
             verified_by_away INTEGER NOT NULL DEFAULT 0,
+            protocol_updated_by INTEGER NULL,
+            protocol_updated_role TEXT NULL,
+            protocol_updated_at TEXT NULL,
             FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
             FOREIGN KEY (home_team_id) REFERENCES teams(id) ON DELETE CASCADE,
             FOREIGN KEY (away_team_id) REFERENCES teams(id) ON DELETE CASCADE,
-            FOREIGN KEY (referee_id) REFERENCES users(id) ON DELETE SET NULL
+            FOREIGN KEY (referee_id) REFERENCES users(id) ON DELETE SET NULL,
+            FOREIGN KEY (protocol_updated_by) REFERENCES users(id) ON DELETE SET NULL
         );
         CREATE TABLE match_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,6 +179,44 @@ function createInMemoryDb(): PDO
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
             FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
         );
+        CREATE TABLE league_coaches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            league_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            assigned_by INTEGER NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (league_id, user_id),
+            FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+        );
+        CREATE TABLE league_invitations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            league_id INTEGER NOT NULL,
+            invited_user_id INTEGER NOT NULL,
+            invited_by INTEGER NOT NULL,
+            invite_role TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT \'pending\',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            responded_at TEXT NULL,
+            FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE,
+            FOREIGN KEY (invited_user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE CASCADE
+        );
+        CREATE TABLE notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            invitation_id INTEGER NULL,
+            league_id INTEGER NULL,
+            is_dismissed INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (invitation_id) REFERENCES league_invitations(id) ON DELETE SET NULL,
+            FOREIGN KEY (league_id) REFERENCES leagues(id) ON DELETE CASCADE
+        );
     ');
 
     $pdo->exec("
@@ -193,6 +237,8 @@ $teamRepo = new TeamRepository($pdo);
 $playerRepo = new PlayerRepository($pdo);
 $matchRepo = new MatchRepository($pdo);
 $leagueRefereeRepo = new LeagueRefereeRepository($pdo);
+$leagueCoachRepo = new LeagueCoachRepository($pdo);
+$notificationRepo = new NotificationRepository($pdo);
 $subscriptionRepo = new SubscriptionRepository($pdo);
 
 $authService = new AuthService($userRepo);
@@ -295,7 +341,7 @@ $regCoach2 = $authService->register('coach2@test.pl', 'Secret123', 'Marek', 'Tre
 assertTrue($regCoach2['success'], 'Coach 2 registration should succeed');
 $coach2Id = $regCoach2['user']->id;
 
-$regCoach3 = $authService->register('coach3@test.pl', 'Secret123', 'Tomasz', 'Trener3', 'Secret123');
+$regCoach3 = $authService->register('coach3@test.pl', 'Secret123', 'Andrzej', 'Trener3', 'Secret123');
 assertTrue($regCoach3['success'], 'Coach 3 registration should succeed');
 $coach3Id = $regCoach3['user']->id;
 
@@ -380,10 +426,10 @@ $h2hTeams = [
     new Team(['id' => 12, 'name' => 'Gamma FC', 'is_approved' => 1]),
 ];
 $h2hMatches = [
-    new MatchGame(['id' => 1, 'home_team_id' => 10, 'away_team_id' => 11, 'home_score' => 2, 'away_score' => 1, 'status' => 'finished']),
-    new MatchGame(['id' => 2, 'home_team_id' => 10, 'away_team_id' => 12, 'home_score' => 0, 'away_score' => 4, 'status' => 'finished']),
-    new MatchGame(['id' => 3, 'home_team_id' => 11, 'away_team_id' => 12, 'home_score' => 3, 'away_score' => 0, 'status' => 'finished']),
-    new MatchGame(['id' => 4, 'home_team_id' => 12, 'away_team_id' => 10, 'home_score' => 2, 'away_score' => 0, 'status' => 'finished']),
+    new MatchGame(['id' => 1, 'home_team_id' => 10, 'away_team_id' => 11, 'home_score' => 2, 'away_score' => 1, 'status' => 'finished', 'protocol_status' => 'verified']),
+    new MatchGame(['id' => 2, 'home_team_id' => 10, 'away_team_id' => 12, 'home_score' => 0, 'away_score' => 4, 'status' => 'finished', 'protocol_status' => 'verified']),
+    new MatchGame(['id' => 3, 'home_team_id' => 11, 'away_team_id' => 12, 'home_score' => 3, 'away_score' => 0, 'status' => 'finished', 'protocol_status' => 'verified']),
+    new MatchGame(['id' => 4, 'home_team_id' => 12, 'away_team_id' => 10, 'home_score' => 2, 'away_score' => 0, 'status' => 'finished', 'protocol_status' => 'verified']),
 ];
 $table = $standingsService->calculateStandings($league, $h2hTeams, $h2hMatches);
 assertEquals('Gamma FC', $table[0]['team_name'], 'Gamma FC should be 1st with 6 pts');
@@ -586,6 +632,7 @@ $teamController = new TeamController(
     $playerRepo,
     $userRepo,
     $leagueRefereeRepo,
+    $leagueCoachRepo,
     $subscriptionRepo,
     $authService
 );
@@ -613,5 +660,112 @@ assertEquals(null, $teamController->getTeamRegistrationRestriction($userRepo->fi
 
 $passed++;
 echo "[PASS] Referees & organizers blocked from registering teams\n";
+
+// 16. Protocol last editor tracking & verification reset on verified protocol edit
+$matchRepo->recordProtocolEdit($mProtoId, $refId, 'referee', false);
+$mWithEditor = $matchRepo->findById($mProtoId);
+assertEquals($refId, $mWithEditor->protocolUpdatedBy, 'protocol_updated_by should record referee ID');
+assertEquals('referee', $mWithEditor->protocolUpdatedRole, 'protocol_updated_role should be referee');
+assertEquals('Sędzia', $mWithEditor->getProtocolUpdatedRoleLabel(), 'Role label should be Sędzia');
+assertTrue($mWithEditor->protocolUpdatedByName !== null && $mWithEditor->protocolUpdatedByName !== '', 'protocolUpdatedByName should be populated via JOIN');
+
+$matchRepo->verifyProtocolByCoach($mProtoId, 'home');
+$matchRepo->verifyProtocolByCoach($mProtoId, 'away');
+assertEquals('verified', $matchRepo->findById($mProtoId)->protocolStatus, 'Protocol should be verified by both coaches');
+
+// Editing a verified protocol as organizer should reset verification and record organizer as last editor
+$matchRepo->recordProtocolEdit($mProtoId, $orgId, 'organizer', true);
+$mAfterOrgEdit = $matchRepo->findById($mProtoId);
+assertEquals('submitted', $mAfterOrgEdit->protocolStatus, 'Editing a verified protocol should reset status to submitted');
+assertTrue(!$mAfterOrgEdit->verifiedByHome && !$mAfterOrgEdit->verifiedByAway, 'Editing a verified protocol should reset both coach confirmations');
+assertEquals($orgId, $mAfterOrgEdit->protocolUpdatedBy, 'protocol_updated_by should update to organizer ID');
+assertEquals('Organizator', $mAfterOrgEdit->getProtocolUpdatedRoleLabel(), 'Role label should be Organizator');
+
+$passed++;
+echo "[PASS] Protocol last editor tracking & verification reset\n";
+
+// 17. StandingsService only counts matches verified by BOTH coaches
+$unverifiedMatches = [
+    new MatchGame(['id' => 101, 'home_team_id' => 10, 'away_team_id' => 11, 'home_score' => 3, 'away_score' => 0, 'status' => 'finished', 'protocol_status' => 'submitted', 'verified_by_home' => 1, 'verified_by_away' => 0]),
+    new MatchGame(['id' => 102, 'home_team_id' => 11, 'away_team_id' => 12, 'home_score' => 2, 'away_score' => 2, 'status' => 'finished', 'protocol_status' => 'disputed', 'verified_by_home' => 1, 'verified_by_away' => 0]),
+    new MatchGame(['id' => 103, 'home_team_id' => 10, 'away_team_id' => 12, 'home_score' => 1, 'away_score' => 0, 'status' => 'finished', 'protocol_status' => 'verified', 'verified_by_home' => 1, 'verified_by_away' => 1]),
+];
+$partialTable = $standingsService->calculateStandings($league, $h2hTeams, $unverifiedMatches);
+$pointsByName = [];
+$playedByName = [];
+foreach ($partialTable as $row) {
+    $pointsByName[$row['team_name']] = $row['points'];
+    $playedByName[$row['team_name']] = $row['played'];
+}
+assertEquals(1, $playedByName['Alpha FC'], 'Only the fully verified match should count as played for Alpha FC');
+assertEquals(3, $pointsByName['Alpha FC'], 'Alpha FC should have 3 points from the verified match only');
+assertEquals(0, $playedByName['Beta FC'], 'Beta FC should have 0 played matches when none are verified');
+assertEquals(0, $pointsByName['Beta FC'], 'Beta FC should have 0 points until both coaches verify');
+$passed++;
+echo "[PASS] StandingsService counts only matches verified by both coaches\n";
+
+// 18. Partial verification edit reset (1 coach verified -> editor modifies protocol -> verification resets)
+$matchRepo->updateScore($mProtoId, 1, 0, $refId);
+$matchRepo->verifyProtocolByCoach($mProtoId, 'home');
+$mPartialBeforeEdit = $matchRepo->findById($mProtoId);
+assertTrue($mPartialBeforeEdit->verifiedByHome && !$mPartialBeforeEdit->verifiedByAway, 'Only home coach should be verified');
+$matchRepo->recordProtocolEdit($mProtoId, $refId, 'referee', true);
+$mPartialAfterEdit = $matchRepo->findById($mProtoId);
+assertTrue(!$mPartialAfterEdit->verifiedByHome && !$mPartialAfterEdit->verifiedByAway, 'Editing a partially verified protocol must reset the first coach confirmation');
+assertEquals('submitted', $mPartialAfterEdit->protocolStatus, 'Protocol status should remain submitted after partial verification reset');
+$passed++;
+echo "[PASS] Partial verification edit reset\n";
+
+// 19. LeagueCoachRepository & NotificationRepository invitations/dismissal flow
+assertTrue($leagueCoachRepo->assign($leagueId, $coachId, $orgId), 'Assigning coach to league should succeed');
+assertTrue(!$leagueCoachRepo->assign($leagueId, $coachId, $orgId), 'Duplicate coach assignment should return false');
+assertTrue($leagueCoachRepo->isCoachForLeague($leagueId, $coachId), 'Coach should be registered in league_coaches');
+
+$regInvitedCoach = $authService->register('invited_coach@test.pl', 'Secret123', 'Karol', 'NowyTrener', 'Secret123');
+assertTrue($regInvitedCoach['success'], 'Invited coach registration should succeed');
+$invitedCoachId = $regInvitedCoach['user']->id;
+
+$invCoachId = $notificationRepo->createInvitation($leagueId, $invitedCoachId, $orgId, 'coach');
+assertTrue($invCoachId > 0, 'Coach invitation should be created');
+assertTrue($notificationRepo->hasPendingInvitation($leagueId, $invitedCoachId, 'coach'), 'Pending coach invitation should be detected');
+
+$notifInviteId = $notificationRepo->createNotification(
+    $invitedCoachId,
+    'league_invitation',
+    'Prośba o dołączenie jako trener',
+    'Zaproszenie do ligi',
+    $invCoachId,
+    $leagueId
+);
+assertEquals(1, $notificationRepo->countActiveByUserId($invitedCoachId), 'Invited user should have 1 active notification');
+
+// Accepting invitation assigns coach & creates organizer notification, while keeping user notification until dismissed
+$leagueCoachRepo->assign($leagueId, $invitedCoachId, $orgId);
+$notificationRepo->updateInvitationStatus($invCoachId, 'accepted');
+$orgNotifId = $notificationRepo->createNotification(
+    $orgId,
+    'invitation_accepted',
+    'Zaproszenie trenera zaakceptowane',
+    'Trener zaakceptował zaproszenie',
+    $invCoachId,
+    $leagueId
+);
+assertTrue($leagueCoachRepo->isCoachForLeague($leagueId, $invitedCoachId), 'Accepted coach should now be in league_coaches');
+assertEquals(1, $notificationRepo->countActiveByUserId($invitedCoachId), 'User notification should stay active until checkmark dismissal');
+assertEquals(1, $notificationRepo->countActiveByUserId($orgId), 'Organizer should receive acceptance notification');
+
+assertTrue($notificationRepo->dismissNotification($notifInviteId, $invitedCoachId), 'Dismissing user notification should succeed');
+assertEquals(0, $notificationRepo->countActiveByUserId($invitedCoachId), 'User notification should disappear only after checkmark dismissal');
+assertTrue($notificationRepo->dismissNotification($orgNotifId, $orgId), 'Dismissing organizer notification should succeed');
+assertEquals(0, $notificationRepo->countActiveByUserId($orgId), 'Organizer notification should disappear after dismissal');
+
+// Removing coach from league clears teams.coach_id in that league
+$tempTeamId = $teamRepo->create($leagueId, $invitedCoachId, 'Team Coach Removal Test', true);
+$leagueCoachRepo->remove($leagueId, $invitedCoachId);
+assertTrue(!$leagueCoachRepo->isCoachForLeague($leagueId, $invitedCoachId), 'Removed coach should no longer be in league_coaches');
+assertEquals(null, $teamRepo->findById($tempTeamId)->coachId, 'Removing coach from league should clear teams.coach_id');
+
+$passed++;
+echo "[PASS] LeagueCoachRepository & NotificationRepository invitations/dismissal flow\n";
 
 echo "\nAll {$passed} test suites passed.\n";

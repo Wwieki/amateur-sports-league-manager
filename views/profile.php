@@ -79,7 +79,10 @@
         <div class="grid-two-col">
             <div>
                 <h3>Aktywny abonament</h3>
-                <?php if (!empty($activeSubscription)): ?>
+                <?php if ($currentUser->isAdmin()): ?>
+                    <p class="muted" style="margin-bottom: 10px;">Konto Administratora - pełny dostęp bez limitów (abonament nie jest wymagany).</p>
+                    <a href="index.php?page=organizer" class="btn btn-outline btn-sm">Zarządzaj ligami</a>
+                <?php elseif (!empty($activeSubscription)): ?>
                     <p>
                         <strong><?= e($activeSubscription->planName) ?></strong><br>
                         <span class="muted">
@@ -87,13 +90,13 @@
                             &bull; Ważny do: <?= e(date('d.m.Y', strtotime($activeSubscription->expiresAt))) ?>
                         </span>
                     </p>
-                    <div style="margin-top: 10px;">
+                    <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
                         <a href="index.php?page=organizer" class="btn btn-outline btn-sm">Zarządzaj ligami</a>
-                        <a href="index.php?page=pricing" class="btn btn-outline btn-sm">Zmień pakiet</a>
+                        <a href="index.php?page=pricing" class="btn btn-primary btn-sm">Zarządzaj subskrypcją</a>
                     </div>
                 <?php else: ?>
                     <p class="muted" style="margin-bottom: 10px;">Nie posiadasz aktywnego abonamentu na organizację własnej ligi.</p>
-                    <a href="index.php?page=pricing" class="btn btn-primary btn-sm">Wykup abonament w Cenniku</a>
+                    <a href="index.php?page=pricing" class="btn btn-primary btn-sm">Zarządzaj subskrypcją / Wykup pakiet</a>
                 <?php endif; ?>
             </div>
 

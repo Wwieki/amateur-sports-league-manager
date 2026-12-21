@@ -104,6 +104,7 @@ $isAdmin = $currentUser !== null && $currentUser->isAdmin();
                     <label for="sub_user_id">Użytkownik</label>
                     <select id="sub_user_id" name="user_id" data-picker-title="Wybierz użytkownika" required>
                         <?php foreach ($users as $u): ?>
+                            <?php if ($u->isAdmin()) { continue; } ?>
                             <option value="<?= $u->id ?>"><?= e($u->getFullName()) ?> (<?= e($u->email) ?>)</option>
                         <?php endforeach; ?>
                     </select>

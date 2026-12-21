@@ -84,6 +84,27 @@ class UserRepository
         return array_map(fn(array $row) => new User($row), $rows);
     }
 
+    /**
+     * @return User[]
+     */
+    public function findActiveNotCoachInLeague(int $leagueId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT u.*
+             FROM users u
+             WHERE u.is_active = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM league_coaches lc
+                   WHERE lc.league_id = :league_id AND lc.user_id = u.id
+               )
+             ORDER BY u.last_name ASC, u.first_name ASC, u.full_name ASC'
+        );
+        $stmt->execute(['league_id' => $leagueId]);
+        $rows = $stmt->fetchAll();
+
+        return array_map(fn(array $row) => new User($row), $rows);
+    }
+
     public function create(string $email, string $passwordHash, string $firstName, string $lastName, string $role = 'user'): int
     {
         $firstName = trim($firstName);

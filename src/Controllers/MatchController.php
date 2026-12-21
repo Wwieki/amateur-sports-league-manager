@@ -291,9 +291,9 @@ class MatchController
         }
 
         if (count($mismatches) > 0) {
-            return 'Nie można zaakceptować wyniku – liczba bramek nie zgadza się ze zdarzeniami „Bramka” w protokole dla: '
+            return 'Nie można zaakceptować wyniku - liczba bramek nie zgadza się ze zdarzeniami "Bramka" w protokole dla: '
                 . implode('; ', $mismatches)
-                . '. Dodaj lub usuń zdarzenia „Bramka” albo popraw wynik.';
+                . '. Dodaj lub usuń zdarzenia "Bramka" albo popraw wynik.';
         }
 
         return null;
@@ -360,6 +360,7 @@ class MatchController
         $isLeagueOrganizer = $currentUser->isAdmin() || $league->organizerId === $currentUser->id;
         $isLeagueReferee = $this->leagueRefereeRepository->isRefereeForLeague($league->id, $currentUser->id);
         $isAssignedReferee = $isLeagueReferee && ($match->refereeId === null || $match->refereeId === $currentUser->id);
+        $editorRole = $currentUser->isAdmin() ? 'admin' : ($league->organizerId === $currentUser->id ? 'organizer' : 'referee');
 
         if (in_array($action, ['save_score', 'add_event', 'update_event', 'delete_event', 'resolve_dispute'], true)) {
             if (!$isLeagueOrganizer && !$isAssignedReferee) {
@@ -391,7 +392,8 @@ class MatchController
 
             $refereeToSave = ($isLeagueReferee && !$isLeagueOrganizer) ? $currentUser->id : $match->refereeId;
             $this->matchRepository->updateScore($matchId, $homeScore, $awayScore, $refereeToSave);
-            $_SESSION['flash_success'] = 'Zatwierdzono wynik i protokół meczu. Tabela ligowa została zaktualizowana, a protokół trafił do sekcji „Oczekujące na zatwierdzenie przez trenerów”.';
+            $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, false);
+            $_SESSION['flash_success'] = 'Zatwierdzono protokół meczu. Trafił on do sekcji "Oczekujące na zatwierdzenie przez trenerów" - tabela ligowa zostanie przeliczona po potwierdzeniu przez obu trenerów.';
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
@@ -412,9 +414,11 @@ class MatchController
                     $match->awayTeamId
                 );
                 $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
                 $_SESSION['flash_success'] = 'Dodano bramkę do protokołu. Wynik został zaktualizowany na '
                     . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
             } else {
+                $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
                 $_SESSION['flash_success'] = 'Dodano zdarzenie do protokołu meczowego.';
             }
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
@@ -448,10 +452,12 @@ class MatchController
                     $match->awayTeamId
                 );
                 $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
                 $_SESSION['flash_success'] = 'Zaktualizowano zdarzenie w protokole. Wynik został zaktualizowany na '
                     . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
             } else {
-                $_SESSION['flash_success'] = 'Zaktualizowano zdarzenie w protokole meczowym.';
+                $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
+                $_SESSION['flash_success'] = 'Zaktualizowano zdarzenie w protokołu meczowym.';
             }
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
@@ -469,9 +475,11 @@ class MatchController
                         $match->awayTeamId
                     );
                     $this->matchRepository->syncScoreFromEvents($matchId, $goalCounts['home'], $goalCounts['away']);
+                    $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
                     $_SESSION['flash_success'] = 'Usunięto bramkę z protokołu. Wynik został zaktualizowany na '
                         . $goalCounts['home'] . ':' . $goalCounts['away'] . '.';
                 } else {
+                    $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, true);
                     $_SESSION['flash_success'] = 'Usunięto zdarzenie z protokołu.';
                 }
             }
@@ -487,7 +495,8 @@ class MatchController
             }
 
             $this->matchRepository->resolveDispute($matchId);
-            $_SESSION['flash_success'] = 'Spór został rozstrzygnięty, a protokół oznaczono jako zatwierdzony.';
+            $this->matchRepository->recordProtocolEdit($matchId, $currentUser->id, $editorRole, false);
+            $_SESSION['flash_success'] = 'Spór został rozstrzygnięty, protokół oznaczono jako zatwierdzony i przeliczono tabelę ligową.';
             header('Location: index.php?page=protocol&league_id=' . $league->id . '&match_id=' . $matchId);
             exit;
         }
@@ -523,7 +532,7 @@ class MatchController
                 $this->matchRepository->verifyProtocolByCoach($matchId, $side);
                 $updatedMatch = $this->matchRepository->findById($matchId);
                 if ($updatedMatch !== null && $updatedMatch->protocolStatus === 'verified') {
-                    $_SESSION['flash_success'] = 'Protokół meczowy został potwierdzony przez obie drużyny i w pełni zatwierdzony.';
+                    $_SESSION['flash_success'] = 'Protokół meczowy został potwierdzony przez obie drużyny. Tabela ligowa została przeliczona.';
                 } else {
                     $_SESSION['flash_success'] = 'Protokół został przez Ciebie zatwierdzony. Oczekuje teraz na zatwierdzenie drugiego trenera.';
                 }

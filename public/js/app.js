@@ -164,6 +164,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             select.classList.add('sr-only-select');
+            select.style.minWidth = '';
+            select.style.width = '';
             select.setAttribute('tabindex', '-1');
             select.setAttribute('aria-hidden', 'true');
 
@@ -723,7 +725,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (mismatches.length > 0) {
-                return `Nie można zaakceptować wyniku – liczba bramek nie zgadza się ze zdarzeniami „Bramka” w protokole dla: ${mismatches.join('; ')}. Dodaj lub usuń zdarzenia „Bramka” albo popraw wynik.`;
+                return `Nie można zaakceptować wyniku - liczba bramek nie zgadza się ze zdarzeniami "Bramka" w protokole dla: ${mismatches.join('; ')}. Dodaj lub usuń zdarzenia "Bramka" albo popraw wynik.`;
             }
 
             return '';
@@ -749,6 +751,187 @@ document.addEventListener('DOMContentLoaded', () => {
             if (msg !== '') {
                 event.preventDefault();
                 errorBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        });
+    });
+
+    // Single-week schedule carousel
+    document.querySelectorAll('[data-week-carousel]').forEach((carousel) => {
+        const panes = Array.from(carousel.querySelectorAll('[data-week-pane]'));
+        const prevBtn = carousel.querySelector('[data-week-prev]');
+        const nextBtn = carousel.querySelector('[data-week-next]');
+        const jumpButtons = Array.from(carousel.querySelectorAll('[data-week-jump-current]'));
+        const total = panes.length;
+        if (total === 0) {
+            return;
+        }
+
+        let activeIndex = parseInt(carousel.getAttribute('data-initial-index') || '0', 10);
+        if (Number.isNaN(activeIndex) || activeIndex < 0 || activeIndex >= total) {
+            activeIndex = 0;
+        }
+        const currentWeekIdx = parseInt(carousel.getAttribute('data-current-week-index') || '-1', 10);
+
+        const renderCarousel = () => {
+            panes.forEach((pane, idx) => {
+                pane.hidden = idx !== activeIndex;
+            });
+            if (prevBtn) {
+                prevBtn.disabled = activeIndex <= 0;
+            }
+            if (nextBtn) {
+                nextBtn.disabled = activeIndex >= total - 1;
+            }
+        };
+
+        if (prevBtn) {
+            prevBtn.addEventListener('click', () => {
+                if (activeIndex > 0) {
+                    activeIndex--;
+                    renderCarousel();
+                }
+            });
+        }
+
+        if (nextBtn) {
+            nextBtn.addEventListener('click', () => {
+                if (activeIndex < total - 1) {
+                    activeIndex++;
+                    renderCarousel();
+                }
+            });
+        }
+
+        jumpButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (currentWeekIdx >= 0 && currentWeekIdx < total) {
+                    activeIndex = currentWeekIdx;
+                    renderCarousel();
+                }
+            });
+        });
+
+        renderCarousel();
+    });
+
+    // Protocol category tabs (single visible category at a time)
+    document.querySelectorAll('[data-protocol-tabs]').forEach((container) => {
+        const tabButtons = Array.from(container.querySelectorAll('[data-protocol-tab]'));
+        const panels = Array.from(container.querySelectorAll('[data-protocol-panel]'));
+
+        tabButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = btn.getAttribute('data-protocol-tab');
+                tabButtons.forEach((b) => {
+                    const isMatch = b === btn;
+                    b.classList.toggle('active', isMatch);
+                    b.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+                });
+                panels.forEach((panel) => {
+                    panel.hidden = panel.getAttribute('data-protocol-panel') !== target;
+                });
+            });
+        });
+    });
+
+    // Verified protocol referee confirmation gate
+    document.querySelectorAll('[data-unlock-verified-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const card = btn.closest('.protocol-detail-card');
+            if (!card) {
+                return;
+            }
+            const gate = card.querySelector('[data-verified-edit-gate]');
+            if (gate) {
+                gate.hidden = true;
+            }
+            card.querySelectorAll('[data-verified-readonly-score], [data-verified-readonly-events]').forEach((el) => {
+                el.hidden = true;
+            });
+            card.querySelectorAll('[data-verified-edit-panel]').forEach((panel) => {
+                panel.hidden = false;
+            });
+        });
+    });
+
+    // Create new league modal (from league picker or organizer bar)
+    const createLeagueModal = document.getElementById('create_league_modal');
+    if (createLeagueModal) {
+        const openCreateLeague = () => {
+            document.querySelectorAll('[data-league-picker-modal]').forEach((m) => {
+                m.hidden = true;
+            });
+            createLeagueModal.hidden = false;
+            const nameInput = document.getElementById('create_name');
+            if (nameInput) {
+                nameInput.focus();
+            }
+        };
+
+        const closeCreateLeague = () => {
+            createLeagueModal.hidden = true;
+        };
+
+        document.querySelectorAll('[data-open-create-league]').forEach((btn) => {
+            btn.addEventListener('click', openCreateLeague);
+        });
+
+        createLeagueModal.querySelectorAll('[data-close-create-league]').forEach((btn) => {
+            btn.addEventListener('click', closeCreateLeague);
+        });
+
+        createLeagueModal.addEventListener('click', (event) => {
+            if (event.target === createLeagueModal) {
+                closeCreateLeague();
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !createLeagueModal.hidden) {
+                closeCreateLeague();
+            }
+        });
+    }
+
+    // Notifications bell pop-down menu
+    document.querySelectorAll('[data-notif-menu]').forEach((menu) => {
+        const toggleBtn = menu.querySelector('[data-notif-toggle]');
+        const dropdown = menu.querySelector('[data-notif-dropdown]');
+        if (!toggleBtn || !dropdown) {
+            return;
+        }
+
+        const setOpen = (isOpen) => {
+            dropdown.hidden = !isOpen;
+            toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            toggleBtn.classList.toggle('active', isOpen);
+        };
+
+        if (sessionStorage.getItem('reopen_notif_menu') === '1') {
+            sessionStorage.removeItem('reopen_notif_menu');
+            setOpen(true);
+        }
+
+        toggleBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            setOpen(dropdown.hidden);
+        });
+
+        menu.querySelectorAll('form[data-notif-reopen]').forEach((form) => {
+            form.addEventListener('submit', () => {
+                sessionStorage.setItem('reopen_notif_menu', '1');
+            });
+        });
+
+        document.addEventListener('click', (event) => {
+            if (!dropdown.hidden && !menu.contains(event.target)) {
+                setOpen(false);
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !dropdown.hidden) {
+                setOpen(false);
             }
         });
     });

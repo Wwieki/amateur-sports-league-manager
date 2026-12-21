@@ -28,15 +28,18 @@ class SubscriptionController
 
         $activeSubscription = null;
         $ownedLeaguesCount = 0;
+        $subscriptionHistory = [];
         if ($currentUser !== null) {
             $activeSubscription = $this->subscriptionRepository->findActiveByUserId($currentUser->id);
             $ownedLeaguesCount = $this->leagueRepository->countByOrganizerId($currentUser->id);
+            $subscriptionHistory = $this->subscriptionRepository->findHistoryByUserId($currentUser->id);
         }
 
         return [
             'plans' => $plans,
             'activeSubscription' => $activeSubscription,
             'ownedLeaguesCount' => $ownedLeaguesCount,
+            'subscriptionHistory' => $subscriptionHistory,
         ];
     }
 
@@ -50,6 +53,12 @@ class SubscriptionController
         if ($currentUser === null) {
             $_SESSION['flash_error'] = 'Zaloguj się lub utwórz konto, aby wykupić abonament.';
             header('Location: index.php?page=login');
+            exit;
+        }
+
+        if ($currentUser->isAdmin()) {
+            $_SESSION['flash_error'] = 'Administrator nie może kupować abonamentu - posiada już pełny dostęp do systemu.';
+            header('Location: index.php?page=pricing');
             exit;
         }
 

@@ -7,7 +7,7 @@
 /** @var User|null $currentUser */
 /** @var bool $isLeagueManager */
 /** @var Team|null $userCoachedTeam */
-/** @var User[] $activeUsers */
+/** @var User[] $leagueCoachUsers */
 /** @var array<int, Team> $coachTeamMap */
 /** @var array<int, string> $coachRestrictionMap */
 /** @var string|null $teamRegistrationRestriction */
@@ -32,21 +32,11 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
         <p>Brak dostępnych lig.</p>
     </div>
 <?php else: ?>
-    <div class="league-meta-bar card">
-        <div class="league-meta-title">
-            <?= LeagueIconService::renderIconHtml($activeLeague, 'league-icon-sm') ?>
-            <div>
-                <strong><?= e($activeLeague->name) ?></strong>
-                <div class="muted" style="font-size: 0.84rem;"><?= e($activeLeague->discipline) ?> &bull; <?= e($activeLeague->season) ?></div>
-            </div>
-        </div>
-        <div><span class="status-pill status-<?= e($activeLeague->status) ?>"><?= e($activeLeague->getStatusLabel()) ?></span></div>
-    </div>
     <?php if ($canRegisterTeam): ?>
         <div class="grid-two-col">
             <div class="card">
-                <h2>Zgłoś Nową Drużynę</h2>
-                <?php if (!empty($teamRegistrationRestriction)): ?>
+                <h2><?= $isLeagueManager ? 'Dodaj Nową Drużynę' : 'Zgłoś Nową Drużynę' ?></h2>
+                <?php if (!$isLeagueManager && !empty($teamRegistrationRestriction)): ?>
                     <div class="alert alert-info" style="margin-bottom: 0;">
                         <?= e($teamRegistrationRestriction) ?>
                     </div>
@@ -71,20 +61,23 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
                                 <label for="team_coach_id">Trener drużyny</label>
                                 <select id="team_coach_id" name="coach_id" data-picker-title="Wybierz trenera drużyny">
                                     <option value="">Brak przypisanego trenera</option>
-                                    <?php foreach ($activeUsers ?? [] as $u): ?>
+                                    <?php foreach ($leagueCoachUsers ?? [] as $u): ?>
                                         <?php
                                         $occupiedTeam = $coachTeamMap[$u->id] ?? null;
                                         $roleRestriction = $coachRestrictionMap[$u->id] ?? null;
                                         $isDisabled = $occupiedTeam !== null || $roleRestriction !== null;
                                         $suffix = $occupiedTeam !== null
-                                            ? ' — trenuje: ' . $occupiedTeam->name
-                                            : ($roleRestriction !== null ? ' — ' . $roleRestriction : '');
+                                            ? ' - trenuje: ' . $occupiedTeam->name
+                                            : ($roleRestriction !== null ? ' - ' . $roleRestriction : '');
                                         ?>
                                         <option value="<?= $u->id ?>" <?= $isDisabled ? 'disabled' : '' ?>>
                                             <?= e($u->getFullName()) ?> (<?= e($u->email) ?>)<?= e($suffix) ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
+                                <?php if (count($leagueCoachUsers ?? []) === 0): ?>
+                                    <small class="muted">Brak trenerów przypisanych do tej ligi. Zaproś trenerów w panelu Moje Ligi.</small>
+                                <?php endif; ?>
                             </div>
                         <?php endif; ?>
 
@@ -218,6 +211,17 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
                                 <input type="text" name="team_name" value="<?= e($team->name) ?>" style="padding: 4px 8px; font-size: 0.85rem; flex: 1;" required>
                                 <button type="submit" class="btn btn-outline btn-sm">Zmień nazwę</button>
                             </form>
+                            <?php if ($isLeagueManager): ?>
+                                <form method="post" action="index.php?page=teams" data-preserve-scroll="true" style="display:inline;">
+                                    <?= CsrfService::inputField() ?>
+                                    <input type="hidden" name="team_action" value="<?= $team->isApproved ? 'unapprove_team' : 'approve_team' ?>">
+                                    <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
+                                    <input type="hidden" name="team_id" value="<?= $team->id ?>">
+                                    <button type="submit" class="btn <?= $team->isApproved ? 'btn-outline' : 'btn-primary' ?> btn-sm">
+                                        <?= $team->isApproved ? 'Cofnij akceptację' : 'Zatwierdź drużynę' ?>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
                             <form method="post" action="index.php?page=teams" style="display:inline;">
                                 <?= CsrfService::inputField() ?>
                                 <input type="hidden" name="team_action" value="delete_team">
@@ -231,39 +235,41 @@ $canRegisterTeam = $currentUser !== null && $activeLeague !== null && ($isLeague
                     <?php if (count($players) === 0): ?>
                         <p class="muted">Brak zawodników w kadrze.</p>
                     <?php else: ?>
-                        <table class="data-table compact">
-                            <thead>
-                                <tr>
-                                    <th>Numer</th>
-                                    <th>Zawodnik</th>
-                                    <th>Pozycja</th>
-                                    <?php if ($canManage): ?>
-                                        <th>Akcje</th>
-                                    <?php endif; ?>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($players as $player): ?>
+                        <div class="table-wrap">
+                            <table class="data-table compact">
+                                <thead>
                                     <tr>
-                                        <td><?= $player->jerseyNumber !== null ? '#' . $player->jerseyNumber : '-' ?></td>
-                                        <td><?= e($player->getFullName()) ?></td>
-                                        <td><?= e($player->position ?? '-') ?></td>
+                                        <th>Numer</th>
+                                        <th>Zawodnik</th>
+                                        <th>Pozycja</th>
                                         <?php if ($canManage): ?>
-                                            <td style="white-space: nowrap;">
-                                                <a href="index.php?page=teams&league_id=<?= $activeLeague->id ?>&edit_player_id=<?= $player->id ?>" class="btn btn-outline btn-sm">Edytuj</a>
-                                                <form method="post" action="index.php?page=teams" style="display:inline;">
-                                                    <?= CsrfService::inputField() ?>
-                                                    <input type="hidden" name="team_action" value="delete_player">
-                                                    <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
-                                                    <input type="hidden" name="player_id" value="<?= $player->id ?>">
-                                                    <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Usunąć zawodnika?');">Usuń</button>
-                                                </form>
-                                            </td>
+                                            <th>Akcje</th>
                                         <?php endif; ?>
                                     </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($players as $player): ?>
+                                        <tr>
+                                            <td><?= $player->jerseyNumber !== null ? '#' . $player->jerseyNumber : '-' ?></td>
+                                            <td><?= e($player->getFullName()) ?></td>
+                                            <td><?= e($player->position ?? '-') ?></td>
+                                            <?php if ($canManage): ?>
+                                                <td style="white-space: nowrap;">
+                                                    <a href="index.php?page=teams&league_id=<?= $activeLeague->id ?>&edit_player_id=<?= $player->id ?>" class="btn btn-outline btn-sm">Edytuj</a>
+                                                    <form method="post" action="index.php?page=teams" style="display:inline;">
+                                                        <?= CsrfService::inputField() ?>
+                                                        <input type="hidden" name="team_action" value="delete_player">
+                                                        <input type="hidden" name="league_id" value="<?= $activeLeague->id ?>">
+                                                        <input type="hidden" name="player_id" value="<?= $player->id ?>">
+                                                        <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Usunąć zawodnika?');">Usuń</button>
+                                                    </form>
+                                                </td>
+                                            <?php endif; ?>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>

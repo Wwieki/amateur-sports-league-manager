@@ -47,6 +47,13 @@
             <span><strong>Status meczu:</strong> <span class="status-pill status-<?= e($match->status) ?>"><?= $match->status === 'finished' ? 'Zakończony' : 'Zaplanowany' ?></span></span>
             <?php if (!empty($currentUser) && $match->status === 'finished'): ?>
                 <span><strong>Status protokołu:</strong> <span class="status-pill protocol-<?= e($match->protocolStatus) ?>"><?= e($match->getProtocolStatusLabel()) ?></span></span>
+                <?php if ($match->protocolUpdatedByName !== null): ?>
+                    <?php $roleLabel = $match->getProtocolUpdatedRoleLabel(); ?>
+                    <span>
+                        <strong>Ostatnia edycja protokołu:</strong>
+                        <?= e($match->protocolUpdatedByName) ?><?= $roleLabel ? ' (' . e($roleLabel) . ')' : '' ?>
+                    </span>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>

@@ -56,7 +56,7 @@ class AuthController
             );
 
             if ($result['success']) {
-                $_SESSION['flash_success'] = 'Konto zostało utworzone i zalogowano pomyślnie. Możesz teraz zarządzać drużynami lub wykupić abonament na własną ligę w zakładce Cennik.';
+                $_SESSION['flash_success'] = 'Konto zostało utworzone i zalogowano pomyślnie. Możesz teraz zarządzać drużynami lub wykupić subskrypcję w sekcji zarządzania subskrypcją.';
                 header('Location: index.php?page=home');
                 exit;
             }

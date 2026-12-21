@@ -26,6 +26,8 @@ require_once __DIR__ . '/src/Repositories/TeamRepository.php';
 require_once __DIR__ . '/src/Repositories/PlayerRepository.php';
 require_once __DIR__ . '/src/Repositories/MatchRepository.php';
 require_once __DIR__ . '/src/Repositories/LeagueRefereeRepository.php';
+require_once __DIR__ . '/src/Repositories/LeagueCoachRepository.php';
+require_once __DIR__ . '/src/Repositories/NotificationRepository.php';
 require_once __DIR__ . '/src/Repositories/SubscriptionRepository.php';
 
 require_once __DIR__ . '/src/Services/SchemaMigrationService.php';
@@ -41,6 +43,7 @@ require_once __DIR__ . '/src/Controllers/SubscriptionController.php';
 require_once __DIR__ . '/src/Controllers/LeagueController.php';
 require_once __DIR__ . '/src/Controllers/TeamController.php';
 require_once __DIR__ . '/src/Controllers/MatchController.php';
+require_once __DIR__ . '/src/Controllers/NotificationController.php';
 require_once __DIR__ . '/src/Controllers/AdminController.php';
 
 try {
@@ -76,6 +79,8 @@ $teamRepo = new TeamRepository($pdo);
 $playerRepo = new PlayerRepository($pdo);
 $matchRepo = new MatchRepository($pdo);
 $leagueRefereeRepo = new LeagueRefereeRepository($pdo);
+$leagueCoachRepo = new LeagueCoachRepository($pdo);
+$notificationRepo = new NotificationRepository($pdo);
 $subscriptionRepo = new SubscriptionRepository($pdo);
 
 $authService = new AuthService($userRepo);
@@ -90,13 +95,23 @@ $leagueController = new LeagueController(
     $matchRepo,
     $userRepo,
     $leagueRefereeRepo,
+    $leagueCoachRepo,
+    $notificationRepo,
     $subscriptionRepo,
     $standingsService,
     $scheduleService,
     $authService
 );
-$teamController = new TeamController($leagueRepo, $teamRepo, $playerRepo, $userRepo, $leagueRefereeRepo, $subscriptionRepo, $authService);
+$teamController = new TeamController($leagueRepo, $teamRepo, $playerRepo, $userRepo, $leagueRefereeRepo, $leagueCoachRepo, $subscriptionRepo, $authService);
 $matchController = new MatchController($leagueRepo, $matchRepo, $playerRepo, $leagueRefereeRepo, $authService);
+$notificationController = new NotificationController(
+    $notificationRepo,
+    $leagueRepo,
+    $leagueRefereeRepo,
+    $leagueCoachRepo,
+    $subscriptionRepo,
+    $authService
+);
 $adminController = new AdminController(
     $pdo,
     $userRepo,
@@ -143,6 +158,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $teamController->handleTeamAction();
     } elseif ($page === 'protocol') {
         $matchController->handleProtocolAction();
+    } elseif ($page === 'notifications') {
+        $notificationController->handleNotificationAction();
     } elseif ($page === 'admin') {
         $adminController->handleAdminAction();
     }
@@ -153,14 +170,18 @@ $flashSuccess = $_SESSION['flash_success'] ?? null;
 $flashError = $_SESSION['flash_error'] ?? null;
 unset($_SESSION['flash_success'], $_SESSION['flash_error']);
 
-$allowedPages = ['home', 'match', 'teams', 'pricing', 'organizer', 'protocol', 'profile', 'admin', 'login'];
+$allowedPages = ['home', 'match', 'teams', 'pricing', 'organizer', 'protocol', 'notifications', 'profile', 'admin', 'login'];
 if (!in_array($page, $allowedPages, true)) {
     $page = 'home';
 }
 
 $hasProtocolAccess = false;
+$activeNotifications = [];
+$activeNotificationsCount = 0;
 if ($currentUser !== null) {
     $hasProtocolAccess = $currentUser->isAdmin() || count($leagueRepo->findLeaguesForProtocolUser($currentUser->id)) > 0;
+    $activeNotifications = $notificationRepo->findActiveByUserId($currentUser->id);
+    $activeNotificationsCount = count($activeNotifications);
 }
 
 $viewData = [];
@@ -188,6 +209,8 @@ if ($page === 'home') {
     if ($viewData['activeLeague'] !== null) {
         $selectedLeagueId = $viewData['activeLeague']->id;
     }
+} elseif ($page === 'notifications') {
+    $viewData = $notificationController->getNotificationsData();
 } elseif ($page === 'profile' && $currentUser !== null) {
     $viewData = $authController->getProfileData($currentUser->id);
 } elseif ($page === 'admin') {
@@ -209,6 +232,8 @@ if ($page === 'home') {
     require __DIR__ . '/views/organizer.php';
 } elseif ($page === 'protocol') {
     require __DIR__ . '/views/match_protocol.php';
+} elseif ($page === 'notifications') {
+    require __DIR__ . '/views/notifications.php';
 } elseif ($page === 'profile') {
     require __DIR__ . '/views/profile.php';
 } elseif ($page === 'admin') {
